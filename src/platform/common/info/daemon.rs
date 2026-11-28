@@ -67,15 +67,20 @@ pub fn collect_daemon_runtime(daemon_pid: Option<i32>) -> DaemonRuntimeInfo {
     if let Ok(content) = fs::read_to_string(&status_path) {
         for line in content.lines() {
             if let Some(rest) = line.strip_prefix("VmRSS:") {
-                let parts: Vec<&str> = rest.split_whitespace().collect();
-                if let Some(kb) = parts.first().and_then(|s| s.parse::<f64>().ok()) {
+                if let Some(kb) = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse::<f64>().ok())
+                {
                     memory_rss = Some(format!("{:.1} MB", kb / 1024.0));
                 }
-            } else if let Some(rest) = line.strip_prefix("Threads:") {
-                let parts: Vec<&str> = rest.split_whitespace().collect();
-                if let Some(th) = parts.first().and_then(|s| s.parse::<usize>().ok()) {
-                    workers = Some(th);
-                }
+            } else if let Some(rest) = line.strip_prefix("Threads:")
+                && let Some(th) = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse::<usize>().ok())
+            {
+                workers = Some(th);
             }
         }
     }

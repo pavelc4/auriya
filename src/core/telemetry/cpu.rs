@@ -1,6 +1,8 @@
+use std::alloc::Allocator;
 use std::collections::HashMap;
 use std::fs;
 
+use crate::core::alloc::StackAllocator;
 use crate::platform::cpu::ceiling::CoreLayout;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,16 +42,14 @@ pub struct CpuCollector {
 
 impl CpuCollector {
     pub fn snapshot(&mut self, layout: &CoreLayout) -> CpuSnapshot {
-        let (load_pct, core_load_map) = self.compute_loads();
-        let cores = self.read_cores(layout, &core_load_map);
+        let scratch = StackAllocator::<1024>::new();
+        let mut core_loads = Vec::with_capacity_in(layout.all_core_ids.len().max(16), &scratch);
+        let load_pct = self.compute_loads_into(&mut core_loads);
+        let cores = self.read_cores(layout, &core_loads);
         CpuSnapshot { cores, load_pct }
     }
 
-    fn read_cores(
-        &self,
-        layout: &CoreLayout,
-        core_load_map: &HashMap<usize, f32>,
-    ) -> Vec<CoreTelemetry> {
+    fn read_cores(&self, layout: &CoreLayout, core_loads: &[(usize, f32)]) -> Vec<CoreTelemetry> {
         let mut cores = Vec::with_capacity(layout.all_core_ids.len());
 
         for &id in &layout.all_core_ids {
@@ -65,7 +65,10 @@ impl CpuCollector {
                 ClusterType::Little
             };
 
-            let load_pct = core_load_map.get(&id).copied().unwrap_or(0.0);
+            let load_pct = core_loads
+                .iter()
+                .find_map(|&(cid, pct)| (cid == id).then_some(pct))
+                .unwrap_or(0.0);
 
             cores.push(CoreTelemetry {
                 core_id: id,
@@ -80,27 +83,28 @@ impl CpuCollector {
         cores
     }
 
-    fn compute_loads(&mut self) -> (f32, HashMap<usize, f32>) {
-        let mut total_load = 0.0f32;
-        let mut core_map = HashMap::new();
-
+    fn compute_loads_into<A: Allocator>(&mut self, core_loads: &mut Vec<(usize, f32), A>) -> f32 {
         let Ok(content) = fs::read_to_string("/proc/stat") else {
-            return (0.0, core_map);
+            return 0.0;
         };
+        self.compute_loads_from_str(&content, core_loads)
+    }
+
+    /// Parse `/proc/stat` CPU counters into `core_loads` without heap-allocating
+    /// per-line token vectors. Uses caller-supplied allocator `A` (such as
+    /// [`StackAllocator`]) so steady-state polling performs zero heap allocations
+    /// once `self.core_loads` has entries for each core.
+    pub fn compute_loads_from_str<A: Allocator>(
+        &mut self,
+        content: &str,
+        core_loads: &mut Vec<(usize, f32), A>,
+    ) -> f32 {
+        let mut total_load = 0.0f32;
+        core_loads.clear();
 
         for line in content.lines() {
             if let Some(rest) = line.strip_prefix("cpu ") {
-                let parts: Vec<&str> = rest.split_whitespace().collect();
-                let total: u64 = parts.iter().filter_map(|s| s.parse::<u64>().ok()).sum();
-                let idle: u64 = parts
-                    .get(3)
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0)
-                    + parts
-                        .get(4)
-                        .and_then(|s| s.parse::<u64>().ok())
-                        .unwrap_or(0);
-
+                let (total, idle) = parse_cpu_stat_counters(rest.split_whitespace());
                 if self.total_load.prev_total > 0 {
                     let d_total = total.saturating_sub(self.total_load.prev_total);
                     let d_idle = idle.saturating_sub(self.total_load.prev_idle);
@@ -121,17 +125,7 @@ impl CpuCollector {
                     continue;
                 };
 
-                let parts: Vec<&str> = iter.collect();
-                let total: u64 = parts.iter().filter_map(|s| s.parse::<u64>().ok()).sum();
-                let idle: u64 = parts
-                    .get(3)
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0)
-                    + parts
-                        .get(4)
-                        .and_then(|s| s.parse::<u64>().ok())
-                        .unwrap_or(0);
-
+                let (total, idle) = parse_cpu_stat_counters(iter);
                 let pair = self.core_loads.entry(core_id).or_default();
                 if pair.prev_total > 0 {
                     let d_total = total.saturating_sub(pair.prev_total);
@@ -140,18 +134,35 @@ impl CpuCollector {
                         let pct = (100.0 * (d_total.saturating_sub(d_idle)) as f32
                             / d_total as f32)
                             .clamp(0.0, 100.0);
-                        core_map.insert(core_id, pct);
+                        core_loads.push((core_id, pct));
                     }
                 }
                 pair.prev_total = total;
                 pair.prev_idle = idle;
-            } else if !line.starts_with("cpu") {
+            } else {
                 break;
             }
         }
 
-        (total_load, core_map)
+        total_load
     }
+}
+
+/// Sum all `/proc/stat` CPU jiffy columns and extract `(total, idle + iowait)`
+/// in a single streaming pass with zero allocations.
+#[inline]
+fn parse_cpu_stat_counters<'a>(fields: impl Iterator<Item = &'a str>) -> (u64, u64) {
+    let mut total = 0u64;
+    let mut idle = 0u64;
+    for (idx, field) in fields.enumerate() {
+        if let Ok(val) = field.parse::<u64>() {
+            total = total.saturating_add(val);
+            if idx == 3 || idx == 4 {
+                idle = idle.saturating_add(val);
+            }
+        }
+    }
+    (total, idle)
 }
 
 fn read_online(core: usize) -> bool {

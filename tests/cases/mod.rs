@@ -1,3 +1,4 @@
+mod alloc;
 mod battery;
 mod binder;
 mod blacklist;

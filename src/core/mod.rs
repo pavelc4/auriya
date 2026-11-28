@@ -1,3 +1,4 @@
+pub mod alloc;
 pub mod config;
 pub mod ebpf;
 pub mod fas;
