@@ -1,33 +1,15 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::fs;
 use std::path::Path;
 use tracing::debug;
 
 pub fn apply_general_tweaks() -> Result<()> {
-    disable_kernel_panic()?;
     optimize_io()?;
     optimize_network()?;
     optimize_vm()?;
     optimize_scheduler()?;
     disable_bloat()?;
     disable_battery_saver();
-    Ok(())
-}
-
-fn disable_kernel_panic() -> Result<()> {
-    let params = [
-        ("/proc/sys/kernel/panic", "0"),
-        ("/proc/sys/kernel/panic_on_oops", "0"),
-        ("/proc/sys/kernel/panic_on_warn", "0"),
-        ("/proc/sys/kernel/softlockup_panic", "0"),
-    ];
-
-    for (path, value) in params {
-        if Path::new(path).exists() {
-            fs::write(path, value).context(format!("Failed to write to {}", path))?;
-        }
-    }
-    debug!("Kernel panic disabled");
     Ok(())
 }
 
@@ -38,7 +20,7 @@ const QUEUE_TUNINGS: &[(&str, &str)] = &[
     ("nr_requests", "32"),
 ];
 
-pub fn optimize_io_paths(block_dir: &Path, thermal_dir: &Path) -> Result<()> {
+pub fn optimize_io_paths(block_dir: &Path, _thermal_dir: &Path) -> Result<()> {
     if let Ok(entries) = fs::read_dir(block_dir) {
         for entry in entries.flatten() {
             let queue_path = entry.path().join("queue");
@@ -53,24 +35,9 @@ pub fn optimize_io_paths(block_dir: &Path, thermal_dir: &Path) -> Result<()> {
         }
     }
 
-    if let Ok(entries) = fs::read_dir(thermal_dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("thermal_zone") {
-                let policy_path = entry.path().join("policy");
-                if policy_path.exists() {
-                    let already_set = fs::read_to_string(&policy_path)
-                        .map(|cur| cur.trim() == "step_wise")
-                        .unwrap_or(false);
-                    if !already_set {
-                        let _ = fs::write(&policy_path, "step_wise");
-                    }
-                }
-            }
-        }
-    }
-
-    debug!("I/O optimized (iostats, add_random, read_ahead, nr_requests, thermal)");
+    // Leave thermal_zone policies untouched so vendor thermal daemons keep their
+    // configured governors (e.g. user_space / power_allocator).
+    debug!("I/O optimized (iostats, add_random, read_ahead, nr_requests)");
     Ok(())
 }
 
@@ -111,20 +78,22 @@ fn optimize_network() -> Result<()> {
     Ok(())
 }
 
-fn optimize_vm() -> Result<()> {
-    let params = [
-        ("/proc/sys/vm/stat_interval", "15"),
-        ("/proc/sys/vm/compaction_proactiveness", "0"),
-        ("/proc/sys/vm/page-cluster", "0"),
-    ];
+const VM_TUNINGS: &[(&str, &str)] = &[("stat_interval", "15"), ("page-cluster", "0")];
 
-    for (path, value) in params {
-        if Path::new(path).exists() {
+/// Apply safe VM sysctl tunings under `vm_dir` without disabling memory compaction.
+pub fn optimize_vm_in(vm_dir: &Path) -> Result<()> {
+    for &(node, value) in VM_TUNINGS {
+        let path = vm_dir.join(node);
+        if path.exists() {
             let _ = fs::write(path, value);
         }
     }
     debug!("VM tweaks applied");
     Ok(())
+}
+
+fn optimize_vm() -> Result<()> {
+    optimize_vm_in(Path::new("/proc/sys/vm"))
 }
 
 fn optimize_scheduler() -> Result<()> {

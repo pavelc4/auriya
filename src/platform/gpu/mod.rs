@@ -153,33 +153,46 @@ fn set_mali_powersave() -> Result<()> {
     Ok(())
 }
 
-fn set_adreno_performance() -> Result<()> {
-    let base = "/sys/class/kgsl/kgsl-3d0";
+fn mid_available_freq(text: &str) -> Option<u64> {
+    let mut freqs: Vec<u64> = text
+        .split_whitespace()
+        .filter_map(|f| f.parse::<u64>().ok())
+        .collect();
+    if freqs.is_empty() {
+        return None;
+    }
+    freqs.sort_unstable();
+    freqs.dedup();
+    Some(freqs[freqs.len() / 2])
+}
 
-    let avail_path = format!("{}/devfreq/available_frequencies", base);
-    let max_freq = if let Ok(avail) = fs::read_to_string(&avail_path)
-        && let Some(max) = highest_available_freq(&avail)
-    {
-        max.to_string()
-    } else {
-        fs::read_to_string(format!("{}/devfreq/max_freq", base))
-            .unwrap_or_default()
-            .trim()
-            .to_string()
-    };
-
-    if !max_freq.is_empty() {
-        let min_freq_path = format!("{}/devfreq/min_freq", base);
-        fs::write(&min_freq_path, &max_freq).context("Cannot lock GPU to max freq")?;
-        debug!("Adreno GPU locked at max freq: {} Hz", max_freq);
+/// Apply safe Adreno performance floor under `base` while preserving KGSL dynamic
+/// scaling, clock gating, and bus splitting.
+pub fn set_adreno_performance_in(base: &Path) -> Result<()> {
+    let devfreq = base.join("devfreq");
+    let avail_path = devfreq.join("available_frequencies");
+    if let Ok(avail) = fs::read_to_string(&avail_path) {
+        if let Some(max) = highest_available_freq(&avail) {
+            let _ = fs::write(devfreq.join("max_freq"), max.to_string());
+        }
+        if let Some(floor) = mid_available_freq(&avail) {
+            fs::write(devfreq.join("min_freq"), floor.to_string())
+                .context("Cannot raise Adreno GPU floor freq")?;
+            debug!(
+                "Adreno GPU floor raised to {} Hz (dynamic scaling active)",
+                floor
+            );
+        }
     }
 
-    let _ = fs::write(format!("{}/force_clk_on", base), "1");
-    let _ = fs::write(format!("{}/force_bus_on", base), "1");
-    let _ = fs::write(format!("{}/bus_split", base), "0");
-    let _ = fs::write(format!("{}/idle_timer", base), "2000");
+    let _ = fs::write(base.join("max_pwrlevel"), "0");
+    let _ = fs::write(base.join("idle_timer"), "200");
 
     Ok(())
+}
+
+fn set_adreno_performance() -> Result<()> {
+    set_adreno_performance_in(Path::new("/sys/class/kgsl/kgsl-3d0"))
 }
 
 fn set_mali_performance() -> Result<()> {

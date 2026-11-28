@@ -5,9 +5,34 @@ use tracing::{debug, warn};
 use crate::platform::cpu::governor::snapdragon_paths;
 
 mod perf {
-    pub const GPU_PWRLEVEL: &str = "0";
-    pub const GPU_IDLE_TIMER: &str = "10000";
+    pub const GPU_MAX_PWRLEVEL: &str = "0";
+    pub const GPU_IDLE_TIMER: &str = "200";
     pub const MEMLAT_SAMPLE_MS: &str = "4";
+}
+
+/// Apply safe Snapdragon KGSL performance settings under `kgsl` without forcing
+/// clocks/buses always-on or pinning `min_pwrlevel` to 0.
+pub fn apply_gpu_performance_in(kgsl: &Path) {
+    if fs::write(kgsl.join("max_pwrlevel"), perf::GPU_MAX_PWRLEVEL).is_err() {
+        warn!("Failed to set GPU max_pwrlevel");
+    }
+
+    // Raise floor to a mid power level so GPU stays responsive while keeping
+    // headroom for thermal and BCL dynamic down-scaling.
+    if let Some(num_pwr) = fs::read_to_string(kgsl.join("num_pwrlevels"))
+        .ok()
+        .and_then(|n| n.trim().parse::<u32>().ok())
+        .filter(|&n| n >= 2)
+    {
+        let mid_floor = (num_pwr / 2).min(num_pwr - 1);
+        if fs::write(kgsl.join("min_pwrlevel"), mid_floor.to_string()).is_err() {
+            warn!("Failed to set GPU min_pwrlevel");
+        }
+    }
+
+    let _ = fs::write(kgsl.join("idle_timer"), perf::GPU_IDLE_TIMER);
+
+    debug!("Applied safe Snapdragon GPU performance tweaks");
 }
 
 fn apply_gpu_performance() {
@@ -16,18 +41,7 @@ fn apply_gpu_performance() {
         return;
     };
 
-    if fs::write(kgsl.join("min_pwrlevel"), perf::GPU_PWRLEVEL).is_err() {
-        warn!("Failed to set GPU min_pwrlevel");
-    }
-    if fs::write(kgsl.join("max_pwrlevel"), perf::GPU_PWRLEVEL).is_err() {
-        warn!("Failed to set GPU max_pwrlevel");
-    }
-
-    let _ = fs::write(kgsl.join("idle_timer"), perf::GPU_IDLE_TIMER);
-    let _ = fs::write(kgsl.join("bus_split"), "0");
-    let _ = fs::write(kgsl.join("force_clk_on"), "1");
-
-    debug!("Applied GPU performance tweaks");
+    apply_gpu_performance_in(kgsl);
 }
 
 fn apply_gpu_normal() {
@@ -65,7 +79,7 @@ fn apply_gpu_normal() {
     let idle_timer = paths
         .orig_idle_timer
         .as_deref()
-        .filter(|&s| s != "10000")
+        .filter(|&s| s != perf::GPU_IDLE_TIMER && s != "10000")
         .unwrap_or("80");
     let _ = fs::write(kgsl.join("idle_timer"), idle_timer);
 
@@ -101,42 +115,6 @@ fn apply_memlat_normal() {
 }
 
 pub fn apply_performance() -> Result<()> {
-    if let Ok(entries) = fs::read_dir("/sys/class/devfreq") {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-
-            if (name.contains("cpu-lat")
-                || name.contains("cpu-bw")
-                || name.contains("llccbw")
-                || name.contains("bus_llcc")
-                || name.contains("bus_ddr")
-                || name.contains("memlat")
-                || name.contains("cpubw")
-                || name.contains("kgsl-ddr-qos"))
-                && let Ok(avail) = fs::read_to_string(path.join("available_frequencies"))
-                && let Some(max) = avail
-                    .split_whitespace()
-                    .max_by_key(|x| x.parse::<u64>().unwrap_or(0))
-            {
-                let _ = fs::write(path.join("max_freq"), max);
-                let _ = fs::write(path.join("min_freq"), max);
-            }
-        }
-    }
-
-    for component in ["DDR", "LLCC", "L3"] {
-        let path = Path::new("/sys/devices/system/cpu/bus_dcvs").join(component);
-        if path.exists()
-            && let Ok(avail) = fs::read_to_string(path.join("available_frequencies"))
-            && let Some(max) = avail
-                .split_whitespace()
-                .max_by_key(|x| x.parse::<u64>().unwrap_or(0))
-        {
-            let _ = fs::write(path.join("hw_max_freq"), max);
-            let _ = fs::write(path.join("hw_min_freq"), max);
-        }
-    }
     apply_gpu_performance();
     apply_memlat_performance();
     if let Err(e) = super::walt::apply_performance() {
@@ -148,50 +126,6 @@ pub fn apply_performance() -> Result<()> {
 }
 
 pub fn apply_normal() -> Result<()> {
-    if let Ok(entries) = fs::read_dir("/sys/class/devfreq") {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-
-            if (name.contains("cpu-lat")
-                || name.contains("cpu-bw")
-                || name.contains("llccbw")
-                || name.contains("bus_llcc")
-                || name.contains("bus_ddr")
-                || name.contains("memlat")
-                || name.contains("cpubw")
-                || name.contains("kgsl-ddr-qos"))
-                && let Ok(avail) = fs::read_to_string(path.join("available_frequencies"))
-            {
-                let freqs: Vec<u64> = avail
-                    .split_whitespace()
-                    .filter_map(|x| x.parse().ok())
-                    .collect();
-
-                if let (Some(&min), Some(&max)) = (freqs.iter().min(), freqs.iter().max()) {
-                    let _ = fs::write(path.join("max_freq"), max.to_string());
-                    let _ = fs::write(path.join("min_freq"), min.to_string());
-                }
-            }
-        }
-    }
-
-    for component in ["DDR", "LLCC", "L3"] {
-        let path = Path::new("/sys/devices/system/cpu/bus_dcvs").join(component);
-        if path.exists()
-            && let Ok(avail) = fs::read_to_string(path.join("available_frequencies"))
-        {
-            let freqs: Vec<u64> = avail
-                .split_whitespace()
-                .filter_map(|x| x.parse().ok())
-                .collect();
-
-            if let (Some(&min), Some(&max)) = (freqs.iter().min(), freqs.iter().max()) {
-                let _ = fs::write(path.join("hw_max_freq"), max.to_string());
-                let _ = fs::write(path.join("hw_min_freq"), min.to_string());
-            }
-        }
-    }
     apply_gpu_normal();
     apply_memlat_normal();
     if let Err(e) = super::walt::apply_normal() {

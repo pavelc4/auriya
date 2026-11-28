@@ -1,5 +1,5 @@
 use crate::platform::{
-    common::{init, memory, sched, storage, touchpanel},
+    common::{init, memory, sched, touchpanel},
     cpu::{governor as paths, topology as cpu},
     gpu,
     vendor::{detect as soc, mtk, snapdragon},
@@ -51,8 +51,6 @@ pub fn apply_performance_with_config(
 
     warn_on_err(init::apply_general_tweaks(), "apply general tweaks");
     warn_on_err(sched::apply_performance_sched(), "apply scheduler tweaks");
-    warn_on_err(storage::lock_storage_freq(), "lock storage freq");
-    warn_on_err(memory::drop_caches(), "drop caches");
     warn_on_err(memory::adjust_for_gaming(), "apply gaming memory settings");
 
     if let Some(game_pid) = pid {
@@ -106,7 +104,6 @@ pub fn apply_balance_with_dnd(governor: &str, enable_dnd: bool) -> Result<()> {
     );
 
     warn_on_err(sched::apply_balance_sched(), "apply balanced scheduler");
-    warn_on_err(storage::unlock_storage_freq(), "unlock storage freq");
     warn_on_err(memory::restore_balanced(), "restore balanced memory");
 
     let _ = enable_dnd;
@@ -190,7 +187,6 @@ pub fn apply_powersave_with_dnd(enable_dnd: bool) -> Result<()> {
     );
 
     warn_on_err(sched::apply_balance_sched(), "apply balanced scheduler");
-    warn_on_err(storage::unlock_storage_freq(), "unlock storage freq");
     warn_on_err(memory::restore_balanced(), "restore balanced memory");
     warn_on_err(memory::set_swappiness(60), "set powersave swappiness");
 

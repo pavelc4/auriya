@@ -205,8 +205,13 @@ pub fn set_game_affinity_dynamic(pid: i32, profile: &str) -> Result<()> {
     Ok(())
 }
 
+/// Nice value applied to foreground game processes. Kept at -5 so games get
+/// priority over normal apps without starving kswapd, lmkd, or SurfaceFlinger.
+pub const GAME_PROCESS_NICE: libc::c_int = -5;
+
 pub fn set_process_priority(pid: i32) -> Result<()> {
-    let result = unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, -20) };
+    let result =
+        unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, GAME_PROCESS_NICE) };
 
     if result != 0 {
         let now = now_ms();
@@ -217,11 +222,11 @@ pub fn set_process_priority(pid: i32) -> Result<()> {
         }
     }
 
-    let oom_path = format!("/proc/{}/oom_score_adj", pid);
-    if Path::new(&oom_path).exists() {
-        let _ = fs::write(oom_path, "-800");
-    }
-
-    info!(target: "auriya:cpu", "Process priority set for PID {}", pid);
+    info!(
+        target: "auriya:cpu",
+        "Process priority set for PID {} (nice={})",
+        pid,
+        GAME_PROCESS_NICE
+    );
     Ok(())
 }
