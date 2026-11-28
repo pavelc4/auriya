@@ -181,3 +181,90 @@ fn test_loom_state_transition_acquire_release() {
         subscriber.join().unwrap();
     });
 }
+
+/// Exhaustively verify Binder callback push (cache write + release flag) vs daemon tick read
+/// never deadlocks or exposes uninitialized state under any thread interleaving.
+#[test]
+fn test_loom_binder_callback_cache_deadlock_freedom() {
+    loom::model(|| {
+        let thermal_cache = Arc::new(RwLock::new(0u32));
+        let cache_ready = Arc::new(AtomicBool::new(false));
+        let power_cache = Arc::new(Mutex::new(Some(false)));
+
+        // Binder thread pool: thermal callback writes thermal_cache then marks ready
+        let tc1 = Arc::clone(&thermal_cache);
+        let ready1 = Arc::clone(&cache_ready);
+        let binder_thermal = thread::spawn(move || {
+            {
+                let mut guard = tc1.write().unwrap();
+                *guard = 55;
+            }
+            ready1.store(true, Ordering::Release);
+        });
+
+        // Binder thread pool: display callback invalidates power cache independently
+        let pc1 = Arc::clone(&power_cache);
+        let binder_display = thread::spawn(move || {
+            let mut guard = pc1.lock().unwrap();
+            *guard = None;
+        });
+
+        // Daemon Tokio tick: reads thermal_cache and power_cache without nesting locks
+        let tc2 = Arc::clone(&thermal_cache);
+        let ready2 = Arc::clone(&cache_ready);
+        let pc2 = Arc::clone(&power_cache);
+        let daemon_tick = thread::spawn(move || {
+            if ready2.load(Ordering::Acquire) {
+                let temp = *tc2.read().unwrap();
+                assert_eq!(temp, 55);
+            }
+            let _power = *pc2.lock().unwrap();
+        });
+
+        binder_thermal.join().unwrap();
+        binder_display.join().unwrap();
+        daemon_tick.join().unwrap();
+    });
+}
+
+/// Exhaustively verify bounded actuator queue + shutdown coordination never deadlocks
+/// when producer saturates the queue concurrently with consumer draining and shutdown.
+#[test]
+fn test_loom_actuator_queue_and_shutdown_deadlock_freedom() {
+    loom::model(|| {
+        let queue = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let shutdown = Arc::new(AtomicBool::new(false));
+
+        let q_prod = Arc::clone(&queue);
+        let s_prod = Arc::clone(&shutdown);
+        let producer = thread::spawn(move || {
+            if !s_prod.load(Ordering::Acquire) {
+                let mut q = q_prod.lock().unwrap();
+                if q.len() < 2 {
+                    q.push(1);
+                }
+            }
+            s_prod.store(true, Ordering::Release);
+        });
+
+        let q_cons = Arc::clone(&queue);
+        let s_cons = Arc::clone(&shutdown);
+        let consumer = thread::spawn(move || {
+            loop {
+                let item = {
+                    let mut q = q_cons.lock().unwrap();
+                    q.pop()
+                };
+                if item.is_none() && s_cons.load(Ordering::Acquire) {
+                    break;
+                }
+                if item.is_none() {
+                    loom::thread::yield_now();
+                }
+            }
+        });
+
+        producer.join().unwrap();
+        consumer.join().unwrap();
+    });
+}
