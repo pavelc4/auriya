@@ -91,39 +91,53 @@ pub fn get_pid_cpu_ticks(pid: i32) -> u64 {
     utime + stime
 }
 
-/// Find all candidate PIDs for a package without spawning subshells.
-/// Inspects top-app cpuset and scans in-memory `/proc` to discover any spawned
-/// rendering sub-processes (e.g. `:UnityKillsMe`).
+/// Find candidate PIDs for a package from Android cpusets, falling back to `/proc`
+/// only when cpusets yield nothing (or when `scan_subprocesses` is true for multi-process games).
 /// Returns PIDs sorted by activity (CPU ticks descending).
 pub fn find_all_pids_by_package(pkg: &str) -> Vec<i32> {
+    find_pids_by_package_impl(pkg, false)
+}
+
+/// Deep variant that also walks `/proc` when fewer than 2 PIDs are found in cpusets,
+/// used for configured game sessions that may spawn helper render processes (e.g. `:UnityKillsMe`).
+pub fn find_all_pids_by_package_deep(pkg: &str) -> Vec<i32> {
+    find_pids_by_package_impl(pkg, true)
+}
+
+fn find_pids_by_package_impl(pkg: &str, scan_subprocesses: bool) -> Vec<i32> {
     if pkg.is_empty() {
         return Vec::new();
     }
     let mut candidates = Vec::with_capacity(4);
 
-    // 1. Inspect Android top-app and foreground cpusets
+    // 1. Inspect Android top-app first; skip foreground cgroups once top-app matches.
     for cpuset_path in [
         "/dev/cpuset/top-app/cgroup.procs",
         "/sys/fs/cgroup/top-app/cgroup.procs",
-        "/dev/cpuset/foreground/cgroup.procs",
-        "/sys/fs/cgroup/foreground/cgroup.procs",
     ] {
-        if let Ok(content) = fs::read_to_string(cpuset_path) {
-            for line in content.lines() {
-                if let Ok(pid) = line.trim().parse::<i32>()
-                    && verify_pid_package(pid, pkg)
-                    && !candidates.contains(&pid)
-                {
-                    candidates.push(pid);
-                }
+        if collect_matching_pids_from_cgroup(cpuset_path, pkg, &mut candidates)
+            && !candidates.is_empty()
+        {
+            break;
+        }
+    }
+
+    if candidates.is_empty() {
+        for cpuset_path in [
+            "/dev/cpuset/foreground/cgroup.procs",
+            "/sys/fs/cgroup/foreground/cgroup.procs",
+        ] {
+            if collect_matching_pids_from_cgroup(cpuset_path, pkg, &mut candidates)
+                && !candidates.is_empty()
+            {
+                break;
             }
         }
     }
 
-    // 2. Discover any other sub-processes under /proc if fewer than 2 candidates found
-    if candidates.len() < 2
-        && let Ok(entries) = fs::read_dir("/proc")
-    {
+    // 2. Walk /proc only when cpusets returned no PID, or when explicitly discovering game subprocesses.
+    let should_scan_proc = candidates.is_empty() || (scan_subprocesses && candidates.len() < 2);
+    if should_scan_proc && let Ok(entries) = fs::read_dir("/proc") {
         for entry in entries.flatten() {
             if let Ok(file_name) = entry.file_name().into_string()
                 && let Ok(pid) = file_name.parse::<i32>()
@@ -140,6 +154,25 @@ pub fn find_all_pids_by_package(pkg: &str) -> Vec<i32> {
         candidates.sort_unstable_by_key(|&a| std::cmp::Reverse(get_pid_cpu_ticks(a)));
     }
     candidates
+}
+
+fn collect_matching_pids_from_cgroup(
+    cpuset_path: &str,
+    pkg: &str,
+    candidates: &mut Vec<i32>,
+) -> bool {
+    let Ok(content) = fs::read_to_string(cpuset_path) else {
+        return false;
+    };
+    for line in content.lines() {
+        if let Ok(pid) = line.trim().parse::<i32>()
+            && verify_pid_package(pid, pkg)
+            && !candidates.contains(&pid)
+        {
+            candidates.push(pid);
+        }
+    }
+    true
 }
 
 /// Find PID in Android's top-app cpuset cgroup matching `pkg`.

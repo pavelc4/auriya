@@ -56,15 +56,46 @@ impl Daemon {
             }
             Some(pkg) => {
                 let floating = self.status_cache.is_floating();
+                let is_whitelisted_game = self.cached_whitelist.contains(pkg.as_str());
 
                 #[cfg(target_os = "android")]
                 let (mut pids, mut pid) = {
-                    let pids = crate::platform::common::procfs::find_all_pids_by_package(&pkg);
-                    let pid = pids.first().copied();
-                    (pids, pid)
+                    let steady_pid = if !is_whitelisted_game
+                        && self.last.pkg.as_deref() == Some(pkg.as_str())
+                    {
+                        self.status_cache
+                            .focused_pid()
+                            .or(self.last.pid)
+                            .filter(|&p| {
+                                crate::platform::common::procfs::is_pid_valid(p)
+                                    && crate::platform::common::procfs::verify_pid_package(p, &pkg)
+                            })
+                    } else {
+                        None
+                    };
+                    match (steady_pid, is_whitelisted_game) {
+                        (Some(p), _) => (vec![p], Some(p)),
+                        (None, true) => {
+                            let pids =
+                                crate::platform::common::procfs::find_all_pids_by_package_deep(
+                                    &pkg,
+                                );
+                            let pid = pids.first().copied();
+                            (pids, pid)
+                        }
+                        (None, false) => {
+                            let pids =
+                                crate::platform::common::procfs::find_all_pids_by_package(&pkg);
+                            let pid = pids.first().copied();
+                            (pids, pid)
+                        }
+                    }
                 };
                 #[cfg(not(target_os = "android"))]
-                let (mut pids, mut pid): (Vec<i32>, Option<i32>) = (Vec::new(), None);
+                let (mut pids, mut pid): (Vec<i32>, Option<i32>) = {
+                    let _ = is_whitelisted_game;
+                    (Vec::new(), None)
+                };
 
                 // Fall back to cached PID if still valid and alive, or merge if not yet present.
                 match (pid, self.status_cache.focused_pid()) {
