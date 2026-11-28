@@ -59,7 +59,12 @@ pub fn optimize_io_paths(block_dir: &Path, thermal_dir: &Path) -> Result<()> {
             if name.starts_with("thermal_zone") {
                 let policy_path = entry.path().join("policy");
                 if policy_path.exists() {
-                    let _ = fs::write(&policy_path, "step_wise");
+                    let already_set = fs::read_to_string(&policy_path)
+                        .map(|cur| cur.trim() == "step_wise")
+                        .unwrap_or(false);
+                    if !already_set {
+                        let _ = fs::write(&policy_path, "step_wise");
+                    }
                 }
             }
         }

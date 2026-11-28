@@ -65,19 +65,39 @@ pub fn start_module_update_watcher(event_tx: EventSender) {
             }
         };
 
-        if let Err(e) = watcher.watch(&modpath, RecursiveMode::NonRecursive) {
-            warn!(
-                target: "auriya::daemon",
-                "Module update watch unavailable ({}): {e}",
-                modpath.display()
-            );
-        }
+        let watch_active = match watcher.watch(&modpath, RecursiveMode::NonRecursive) {
+            Ok(()) => true,
+            Err(e) => {
+                warn!(
+                    target: "auriya::daemon",
+                    "Module update watch unavailable ({}): {e}",
+                    modpath.display()
+                );
+                false
+            }
+        };
 
-        debug!(target: "auriya::daemon", "Module update watcher started ({})", modpath.display());
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
+        debug!(
+            target: "auriya::daemon",
+            "Module update watcher started ({}, inotify={})",
+            modpath.display(),
+            watch_active
+        );
+
+        if watch_active {
+            // Check once after arming inotify in case `remove` appeared before watch started.
             if modpath.join("remove").exists() {
                 perform_module_removal_cleanup();
+            }
+            loop {
+                std::thread::park();
+            }
+        } else {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                if modpath.join("remove").exists() {
+                    perform_module_removal_cleanup();
+                }
             }
         }
     });
