@@ -1,15 +1,41 @@
 use super::snapshot::SystemStatus;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
-use tracing::error;
 
 /// If no status file update arrives within this window the companion
 /// is considered dead or disconnected.
 pub const COMPANION_STALE_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Acquire a read guard, recovering and clearing poison if a prior holder panicked.
+#[inline]
+pub fn read_unpoison<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(|e| {
+        lock.clear_poison();
+        e.into_inner()
+    })
+}
+
+/// Acquire a write guard, recovering and clearing poison if a prior holder panicked.
+#[inline]
+pub fn write_unpoison<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(|e| {
+        lock.clear_poison();
+        e.into_inner()
+    })
+}
+
+#[cfg(target_os = "android")]
+#[inline]
+fn lock_unpoison<T>(lock: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(|e| {
+        lock.clear_poison();
+        e.into_inner()
+    })
+}
+
 /// Thread-safe holder of the latest parsed system status.
 ///
-/// Cheap to clone — internally just an `Arc`. Read paths take a read
+/// Cheap to clone (internally an `Arc`). Read paths take a read
 /// lock that returns immediately in the absence of a writer, so the
 /// tick loop pays almost nothing per tick.
 #[derive(Debug, Clone)]
@@ -38,34 +64,30 @@ impl SystemStatusCache {
     /// Convenience: return the focused package name from the latest
     /// snapshot, if any.
     pub fn focused_package(&self) -> Option<String> {
-        self.inner.read().ok().and_then(|g| {
-            g.as_ref()
-                .and_then(|s| s.focused_app.as_deref().map(String::from))
-        })
+        read_unpoison(&self.inner)
+            .as_ref()
+            .and_then(|s| s.focused_app.as_deref().map(String::from))
     }
 
     /// Convenience: return the focused PID from the latest snapshot.
     pub fn focused_pid(&self) -> Option<i32> {
-        self.inner
-            .read()
-            .ok()
-            .and_then(|g| g.as_ref().and_then(|s| s.focused_pid))
+        read_unpoison(&self.inner)
+            .as_ref()
+            .and_then(|s| s.focused_pid)
     }
 
     /// Convenience: return the focused UID from the latest snapshot.
     pub fn focused_uid(&self) -> Option<i32> {
-        self.inner
-            .read()
-            .ok()
-            .and_then(|g| g.as_ref().and_then(|s| s.focused_uid))
+        read_unpoison(&self.inner)
+            .as_ref()
+            .and_then(|s| s.focused_uid)
     }
 
     /// Convenience: return whether the focused task is running in a floating or freeform window.
     pub fn is_floating(&self) -> bool {
-        self.inner
-            .read()
-            .ok()
-            .and_then(|g| g.as_ref().and_then(|s| s.is_floating))
+        read_unpoison(&self.inner)
+            .as_ref()
+            .and_then(|s| s.is_floating)
             .unwrap_or(false)
     }
 
@@ -87,8 +109,8 @@ impl SystemStatusCache {
             }
         }
 
-        let guard = self.inner.read().ok();
-        match guard.as_deref().and_then(|opt| opt.as_ref()) {
+        let guard = read_unpoison(&self.inner);
+        match guard.as_ref() {
             Some(s) => (
                 s.screen_awake.unwrap_or(true),
                 s.battery_saver.unwrap_or(false),
@@ -99,10 +121,8 @@ impl SystemStatusCache {
 
     #[cfg(target_os = "android")]
     fn cached_battery_saver_fallback(&self) -> bool {
-        let guard = self.inner.read().ok();
-        guard
-            .as_deref()
-            .and_then(|opt| opt.as_ref())
+        read_unpoison(&self.inner)
+            .as_ref()
             .and_then(|s| s.battery_saver)
             .unwrap_or(false)
     }
@@ -112,30 +132,19 @@ impl SystemStatusCache {
     /// [`COMPANION_STALE_TIMEOUT`] has elapsed the companion is
     /// presumed dead.
     pub fn elapsed_since_last_event(&self) -> Duration {
-        self.last_event
-            .read()
-            .map(|t| t.elapsed())
-            .unwrap_or(Duration::MAX)
+        read_unpoison(&self.last_event).elapsed()
     }
 
     pub fn store(&self, status: SystemStatus) {
-        match self.inner.write() {
-            Ok(mut g) => *g = Some(status),
-            Err(e) => error!(
-                target: "auriya::status",
-                "SystemStatusCache write lock poisoned: {e}"
-            ),
-        }
-        if let Ok(mut e) = self.last_event.write() {
-            *e = Instant::now();
-        }
+        *write_unpoison(&self.inner) = Some(status);
+        *write_unpoison(&self.last_event) = Instant::now();
     }
 
     /// Clear cached Binder power-save query so the next tick reads fresh state.
     pub fn invalidate_power_cache(&self) {
         #[cfg(target_os = "android")]
-        if let Ok(mut guard) = POWER_SAVE_CACHE.lock() {
-            *guard = None;
+        {
+            *lock_unpoison(&POWER_SAVE_CACHE) = None;
         }
     }
 }
@@ -148,15 +157,15 @@ const POWER_SAVE_CACHE_TTL: Duration = Duration::from_secs(5);
 
 #[cfg(target_os = "android")]
 fn cached_power_save_mode() -> Option<bool> {
-    if let Ok(guard) = POWER_SAVE_CACHE.lock()
-        && let Some((val, at)) = *guard
-        && at.elapsed() < POWER_SAVE_CACHE_TTL
     {
-        return Some(val);
+        let guard = lock_unpoison(&POWER_SAVE_CACHE);
+        if let Some((val, at)) = *guard
+            && at.elapsed() < POWER_SAVE_CACHE_TTL
+        {
+            return Some(val);
+        }
     }
     let fresh = crate::platform::binder::is_power_save_mode().ok()?;
-    if let Ok(mut guard) = POWER_SAVE_CACHE.lock() {
-        *guard = Some((fresh, Instant::now()));
-    }
+    *lock_unpoison(&POWER_SAVE_CACHE) = Some((fresh, Instant::now()));
     Some(fresh)
 }
