@@ -60,7 +60,7 @@ fn record_boot_failure(reason: &str) {
     auriya::platform::module_prop::set_module_status("boot_failed");
 }
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::main]
 async fn main() -> Result<()> {
     // 0. Install global panic hook early so any unhandled panic is persisted to crash.log
     setup_daemon_panic_hook();
