@@ -101,29 +101,30 @@ impl SysfsFpsReader {
 /// Zero-allocation sysfs FPS parser supporting raw floats ("60.0") and
 /// vendor key-value formats ("fps: 117.7 duration:1000000 frame_count:118").
 pub fn parse_sysfs_fps(content: &str) -> Option<f64> {
-    let trimmed = content.trim();
+    let trimmed = content.trim_ascii();
     if trimmed.is_empty() {
         return None;
     }
-    if let Ok(v) = trimmed.parse::<f64>() {
+    if matches!(trimmed.as_bytes()[0], b'0'..=b'9' | b'.' | b'+')
+        && let Ok(v) = trimmed.parse::<f64>()
+    {
         return (0.0..=500.0).contains(&v).then_some(v);
     }
-    for part in trimmed.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
-        let part = part.trim();
+    for part in trimmed.split(|c: char| c.is_ascii_whitespace() || c == ',' || c == ';') {
+        let part = part.trim_ascii();
         if let Some(val_str) = part
             .strip_prefix("fps:")
             .or_else(|| part.strip_prefix("FPS:"))
             .or_else(|| part.strip_prefix("fps="))
             .or_else(|| part.strip_prefix("FPS="))
-            && let Ok(v) = val_str.trim().parse::<f64>()
+            && let Ok(v) = val_str.trim_ascii().parse::<f64>()
         {
             return (0.0..=500.0).contains(&v).then_some(v);
         }
     }
-    let mut words = trimmed.split_whitespace();
+    let mut words = trimmed.split_ascii_whitespace();
     while let Some(word) = words.next() {
-        let lower = word.to_ascii_lowercase();
-        if (lower == "fps:" || lower == "fps")
+        if (word.eq_ignore_ascii_case("fps:") || word.eq_ignore_ascii_case("fps"))
             && let Some(next) = words.next()
             && let Ok(v) = next.parse::<f64>()
         {

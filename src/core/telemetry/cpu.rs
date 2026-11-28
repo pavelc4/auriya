@@ -57,12 +57,10 @@ impl CpuCollector {
             let cur_freq_khz = read_cur_freq(id).unwrap_or(0);
             let governor = read_governor(id);
 
-            let cluster = if layout.prime_ids.contains(&id) {
-                ClusterType::Prime
-            } else if layout.big_ids.contains(&id) {
-                ClusterType::Big
-            } else {
-                ClusterType::Little
+            let cluster = match id {
+                id if layout.prime_ids.contains(&id) => ClusterType::Prime,
+                id if layout.big_ids.contains(&id) => ClusterType::Big,
+                _ => ClusterType::Little,
             };
 
             let load_pct = core_loads
@@ -103,49 +101,72 @@ impl CpuCollector {
         core_loads.clear();
 
         for line in content.lines() {
-            if let Some(rest) = line.strip_prefix("cpu ") {
-                let (total, idle) = parse_cpu_stat_counters(rest.split_whitespace());
-                if self.total_load.prev_total > 0 {
-                    let d_total = total.saturating_sub(self.total_load.prev_total);
-                    let d_idle = idle.saturating_sub(self.total_load.prev_idle);
-                    if d_total > 0 {
-                        total_load = (100.0 * (d_total.saturating_sub(d_idle)) as f32
-                            / d_total as f32)
-                            .clamp(0.0, 100.0);
-                    }
-                }
-                self.total_load.prev_total = total;
-                self.total_load.prev_idle = idle;
-            } else if let Some(rest) = line.strip_prefix("cpu") {
-                let mut iter = rest.split_whitespace();
-                let Some(core_id_str) = iter.next() else {
-                    continue;
-                };
-                let Ok(core_id) = core_id_str.parse::<usize>() else {
-                    continue;
-                };
-
-                let (total, idle) = parse_cpu_stat_counters(iter);
-                let pair = self.core_loads.entry(core_id).or_default();
-                if pair.prev_total > 0 {
-                    let d_total = total.saturating_sub(pair.prev_total);
-                    let d_idle = idle.saturating_sub(pair.prev_idle);
-                    if d_total > 0 {
-                        let pct = (100.0 * (d_total.saturating_sub(d_idle)) as f32
-                            / d_total as f32)
-                            .clamp(0.0, 100.0);
-                        core_loads.push((core_id, pct));
-                    }
-                }
-                pair.prev_total = total;
-                pair.prev_idle = idle;
-            } else {
+            let Some(rest) = line.strip_prefix("cpu") else {
                 break;
+            };
+            match rest.as_bytes().first() {
+                Some(b' ') => {
+                    let (total, idle) = parse_cpu_stat_counters(rest.split_ascii_whitespace());
+                    if self.total_load.prev_total > 0 {
+                        let d_total = total.saturating_sub(self.total_load.prev_total);
+                        let d_idle = idle.saturating_sub(self.total_load.prev_idle);
+                        if d_total > 0 {
+                            total_load = (100.0 * (d_total.saturating_sub(d_idle)) as f32
+                                / d_total as f32)
+                                .clamp(0.0, 100.0);
+                        }
+                    }
+                    self.total_load.prev_total = total;
+                    self.total_load.prev_idle = idle;
+                }
+                Some(b'0'..=b'9') => {
+                    let mut iter = rest.split_ascii_whitespace();
+                    let Some(core_id) = iter.next().and_then(|s| parse_ascii_usize(s.as_bytes()))
+                    else {
+                        continue;
+                    };
+                    let (total, idle) = parse_cpu_stat_counters(iter);
+                    let pair = self.core_loads.entry(core_id).or_default();
+                    if pair.prev_total > 0 {
+                        let d_total = total.saturating_sub(pair.prev_total);
+                        let d_idle = idle.saturating_sub(pair.prev_idle);
+                        if d_total > 0 {
+                            let pct = (100.0 * (d_total.saturating_sub(d_idle)) as f32
+                                / d_total as f32)
+                                .clamp(0.0, 100.0);
+                            core_loads.push((core_id, pct));
+                        }
+                    }
+                    pair.prev_total = total;
+                    pair.prev_idle = idle;
+                }
+                _ => continue,
             }
         }
 
         total_load
     }
+}
+
+#[inline]
+fn parse_ascii_u64(bytes: &[u8]) -> Option<u64> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let mut acc = 0u64;
+    for &b in bytes {
+        let d = b.wrapping_sub(b'0');
+        if d > 9 {
+            return None;
+        }
+        acc = acc.checked_mul(10)?.checked_add(u64::from(d))?;
+    }
+    Some(acc)
+}
+
+#[inline]
+fn parse_ascii_usize(bytes: &[u8]) -> Option<usize> {
+    parse_ascii_u64(bytes).and_then(|v| usize::try_from(v).ok())
 }
 
 /// Sum all `/proc/stat` CPU jiffy columns and extract `(total, idle + iowait)`
@@ -155,7 +176,7 @@ fn parse_cpu_stat_counters<'a>(fields: impl Iterator<Item = &'a str>) -> (u64, u
     let mut total = 0u64;
     let mut idle = 0u64;
     for (idx, field) in fields.enumerate() {
-        if let Ok(val) = field.parse::<u64>() {
+        if let Some(val) = parse_ascii_u64(field.as_bytes()) {
             total = total.saturating_add(val);
             if idx == 3 || idx == 4 {
                 idle = idle.saturating_add(val);
