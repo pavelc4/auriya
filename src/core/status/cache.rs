@@ -52,6 +52,14 @@ impl SystemStatusCache {
             .and_then(|g| g.as_ref().and_then(|s| s.focused_pid))
     }
 
+    /// Convenience: return the focused UID from the latest snapshot.
+    pub fn focused_uid(&self) -> Option<i32> {
+        self.inner
+            .read()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|s| s.focused_uid))
+    }
+
     /// Convenience: return whether the focused task is running in a floating or freeform window.
     pub fn is_floating(&self) -> bool {
         self.inner
@@ -62,20 +70,20 @@ impl SystemStatusCache {
     }
 
     /// Convenience: derive the (`screen_awake`, `battery_saver`) pair
-    /// the tick loop needs. Uses Native Binder IPowerManager for real-time interactive state on Android.
+    /// the tick loop needs. Screen awake is probed cheaply via DRM/backlight sysfs,
+    /// while `IPowerManager.isPowerSaveMode()` is cached for 5s and skipped during sleep
+    /// to avoid repeated synchronous Binder calls on every daemon tick.
     pub fn power_state(&self) -> (bool, bool) {
         #[cfg(target_os = "android")]
         {
             let client = crate::platform::binder::BinderClient::new();
             if let Ok(interactive) = client.is_screen_interactive() {
-                let saver = crate::platform::binder::is_power_save_mode().unwrap_or_else(|_| {
-                    let guard = self.inner.read().ok();
-                    match guard.as_deref().and_then(|opt| opt.as_ref()) {
-                        Some(s) => s.battery_saver.unwrap_or(false),
-                        None => false,
-                    }
-                });
-                return (interactive, saver);
+                if !interactive {
+                    return (false, self.cached_battery_saver_fallback());
+                }
+                let saver = cached_power_save_mode()
+                    .unwrap_or_else(|| self.cached_battery_saver_fallback());
+                return (true, saver);
             }
         }
 
@@ -87,6 +95,16 @@ impl SystemStatusCache {
             ),
             None => (true, false),
         }
+    }
+
+    #[cfg(target_os = "android")]
+    fn cached_battery_saver_fallback(&self) -> bool {
+        let guard = self.inner.read().ok();
+        guard
+            .as_deref()
+            .and_then(|opt| opt.as_ref())
+            .and_then(|s| s.battery_saver)
+            .unwrap_or(false)
     }
 
     /// Time since the last successful status file parse. The daemon
@@ -112,4 +130,33 @@ impl SystemStatusCache {
             *e = Instant::now();
         }
     }
+
+    /// Clear cached Binder power-save query so the next tick reads fresh state.
+    pub fn invalidate_power_cache(&self) {
+        #[cfg(target_os = "android")]
+        if let Ok(mut guard) = POWER_SAVE_CACHE.lock() {
+            *guard = None;
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+static POWER_SAVE_CACHE: std::sync::Mutex<Option<(bool, Instant)>> = std::sync::Mutex::new(None);
+
+#[cfg(target_os = "android")]
+const POWER_SAVE_CACHE_TTL: Duration = Duration::from_secs(5);
+
+#[cfg(target_os = "android")]
+fn cached_power_save_mode() -> Option<bool> {
+    if let Ok(guard) = POWER_SAVE_CACHE.lock()
+        && let Some((val, at)) = *guard
+        && at.elapsed() < POWER_SAVE_CACHE_TTL
+    {
+        return Some(val);
+    }
+    let fresh = crate::platform::binder::is_power_save_mode().ok()?;
+    if let Ok(mut guard) = POWER_SAVE_CACHE.lock() {
+        *guard = Some((fresh, Instant::now()));
+    }
+    Some(fresh)
 }

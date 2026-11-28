@@ -21,7 +21,7 @@ impl rsbinder::Remotable for StatusBarToken {
         _reader: &mut rsbinder::Parcel,
         _reply: &mut rsbinder::Parcel,
     ) -> rsbinder::Result<()> {
-        Ok(())
+        Err(rsbinder::StatusCode::UnknownTransaction)
     }
 
     fn on_dump(&self, _writer: &mut dyn std::io::Write, _args: &[String]) -> rsbinder::Result<()> {
