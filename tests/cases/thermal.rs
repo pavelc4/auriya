@@ -1,5 +1,6 @@
-use auriya::platform::thermal::sconfig::{ThermalPreset, capture_from};
+use auriya::platform::thermal::sconfig::{ThermalPreset, capture_from, write_sconfig_to};
 use std::fs;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 #[test]
 fn parses_preset_names() {
@@ -76,4 +77,35 @@ fn captures_actual_rom_value_not_hardcoded() {
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn write_sconfig_to_writes_value_and_relocks_0444() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = dir.path().join("sconfig");
+    fs::write(&node, "11").unwrap();
+    fs::set_permissions(&node, fs::Permissions::from_mode(0o444)).unwrap();
+
+    write_sconfig_to(&node, 2).unwrap();
+
+    assert_eq!(fs::read_to_string(&node).unwrap(), "2");
+    let mode = fs::metadata(&node).unwrap().mode() & 0o777;
+    assert_eq!(mode, 0o444);
+}
+
+#[test]
+fn write_sconfig_to_relocks_0444_even_when_write_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    // Writing to a directory fails with EISDIR; DropGuard must still restore 0o444.
+    let target_dir = dir.path().join("not_a_file");
+    fs::create_dir(&target_dir).unwrap();
+    fs::set_permissions(&target_dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let err = write_sconfig_to(&target_dir, 2);
+    assert!(err.is_err());
+
+    let mode = fs::metadata(&target_dir).unwrap().mode() & 0o777;
+    // Restore writable mode before tempdir drops so cleanup succeeds.
+    let _ = fs::set_permissions(&target_dir, fs::Permissions::from_mode(0o755));
+    assert_eq!(mode, 0o444);
 }

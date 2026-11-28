@@ -83,16 +83,26 @@ fn read_value(path: &Path) -> Option<i32> {
 /// Write a raw `sconfig` value. No-op (but logs) when the node is missing,
 /// so non-Xiaomi devices keep running untouched.
 pub fn set_value(value: i32) -> Result<()> {
-    if !sconfig_exists() {
+    let path = Path::new(SCONFIG);
+    if !path.exists() {
         warn!(target: "auriya::thermal", "sconfig missing, thermal value {value} not applied");
         return Ok(());
     }
 
-    let _ = fs::set_permissions(SCONFIG, fs::Permissions::from_mode(0o666));
-    fs::write(SCONFIG, value.to_string())
-        .with_context(|| format!("Cannot write thermal value {value}"))?;
-    let _ = fs::set_permissions(SCONFIG, fs::Permissions::from_mode(0o444));
+    write_sconfig_to(path, value)?;
     debug!(target: "auriya::thermal", "Applied thermal sconfig={value}");
+    Ok(())
+}
+
+/// Temporarily unlock `path` (`0o666`), write `value`, and guarantee `0o444`
+/// relocking on every exit path via `std::mem::DropGuard`.
+pub fn write_sconfig_to(path: &Path, value: i32) -> Result<()> {
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o666));
+    let _relock = std::mem::DropGuard::new(path, |p| {
+        let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o444));
+    });
+    fs::write(path, value.to_string())
+        .with_context(|| format!("Cannot write thermal value {value}"))?;
     Ok(())
 }
 
