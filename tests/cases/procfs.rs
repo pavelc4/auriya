@@ -44,3 +44,20 @@ fn test_find_pid_by_package_nonexistent() {
 
     assert_eq!(find_pid_by_package("nonexistent.fake.app.12345"), None);
 }
+
+#[test]
+fn test_parse_package_from_cmdline_strips_subprocess_suffix_and_placeholders() {
+    use auriya::platform::procfs::parse_package_from_cmdline;
+
+    // Regression test: trailing NUL byte must not prevent stripping `:UnityKillsMe`
+    assert_eq!(
+        parse_package_from_cmdline(b"com.mobile.legends:UnityKillsMe\0"),
+        Some("com.mobile.legends".to_string())
+    );
+    assert_eq!(
+        parse_package_from_cmdline(b"com.mobile.legends\0--render\0"),
+        Some("com.mobile.legends".to_string())
+    );
+    assert_eq!(parse_package_from_cmdline(b"<pre-initialized>\0"), None);
+    assert_eq!(parse_package_from_cmdline(b""), None);
+}

@@ -16,6 +16,21 @@ pub fn is_pid_valid(pid: i32) -> bool {
     std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
+/// Parse normalized Android package name from raw `/proc/<pid>/cmdline` bytes.
+/// Stops at the first NUL byte, strips any `:process_suffix` (e.g. `:UnityKillsMe`),
+/// and filters out empty or Zygote placeholder names such as `<pre-initialized>`.
+pub fn parse_package_from_cmdline(cmdline: &[u8]) -> Option<String> {
+    let nul_end = memchr(b'\0', cmdline).unwrap_or(cmdline.len());
+    let first_arg = &cmdline[..nul_end];
+    let pkg_end = memchr(b':', first_arg).unwrap_or(first_arg.len());
+    let pkg = std::str::from_utf8(&first_arg[..pkg_end]).ok()?.trim();
+    if pkg.is_empty() || pkg.starts_with('<') {
+        None
+    } else {
+        Some(pkg.to_string())
+    }
+}
+
 /// Best-effort: confirm that the running process at `pid` corresponds
 /// to `package`. Reads `/proc/<pid>/cmdline` directly.
 pub fn verify_pid_package(pid: i32, package: &str) -> bool {
@@ -26,33 +41,21 @@ pub fn verify_pid_package(pid: i32, package: &str) -> bool {
     let Ok(cmdline) = fs::read(&cmdline_path) else {
         return false;
     };
-    let end = memchr(b'\0', &cmdline)
-        .or_else(|| memchr(b':', &cmdline))
-        .unwrap_or(cmdline.len());
-    let cmdline_pkg = &cmdline[..end];
-    if cmdline_pkg == package.as_bytes() {
+    if let Some(parsed) = parse_package_from_cmdline(&cmdline)
+        && parsed == package
+    {
         return true;
     }
-    // Some apps run isolated processes named "<pkg>:<suffix>" — accept
-    // those too via substring match.
     String::from_utf8_lossy(&cmdline[..]).contains(package)
 }
 
-/// Extract package name from `/proc/<pid>/cmdline`.
+/// Extract normalized package name from `/proc/<pid>/cmdline`.
 pub fn get_process_package(pid: i32) -> Option<String> {
     if pid <= 0 {
         return None;
     }
     let cmdline = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-    let end = memchr(b'\0', &cmdline)
-        .or_else(|| memchr(b':', &cmdline))
-        .unwrap_or(cmdline.len());
-    let pkg = std::str::from_utf8(&cmdline[..end]).ok()?;
-    if pkg.is_empty() {
-        None
-    } else {
-        Some(pkg.to_string())
-    }
+    parse_package_from_cmdline(&cmdline)
 }
 
 /// Parse package name from dumpsys window displays output.
@@ -202,66 +205,9 @@ const CPUSET_TOP_APP_PATHS: &[&str] = &[
     "/sys/fs/cgroup/top-app/tasks",
 ];
 
-#[cfg(target_os = "android")]
-fn query_foreground_from_dumpsys_throttled() -> Option<crate::platform::binder::ForegroundTask> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    static LAST_DUMPSYS_MS: AtomicU64 = AtomicU64::new(0);
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    let prev = LAST_DUMPSYS_MS.load(Ordering::Relaxed);
-    if now_ms.saturating_sub(prev) < 2000 {
-        return None;
-    }
-    if LAST_DUMPSYS_MS
-        .compare_exchange(prev, now_ms, Ordering::AcqRel, Ordering::Relaxed)
-        .is_err()
-    {
-        return None;
-    }
-
-    let output = std::process::Command::new("dumpsys")
-        .args(["window", "displays"])
-        .output()
-        .ok()?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let pkg = match parse_focused_package_from_dumpsys(&stdout) {
-        Some(p) => p,
-        None => {
-            tracing::debug!(
-                target: "auriya::procfs",
-                "dumpsys window displays returned no focused package (bytes={})",
-                stdout.len()
-            );
-            return None;
-        }
-    };
-    if is_ignorable_system_proc(&pkg) {
-        tracing::debug!(
-            target: "auriya::procfs",
-            "dumpsys focused package ignored as system proc: {}",
-            pkg
-        );
-        return None;
-    }
-    let pid = find_pid_by_package(&pkg);
-    tracing::debug!(
-        target: "auriya::procfs",
-        "dumpsys fallback detected foreground: pkg={} pid={:?}",
-        pkg,
-        pid
-    );
-    Some(crate::platform::binder::ForegroundTask {
-        package: pkg,
-        pid,
-        is_floating: false,
-    })
-}
-
 /// Query the currently focused foreground task including floating/freeform state.
+/// Uses Native Binder (`activity_task`) first and falls back to kernel `cpuset` top-app,
+/// without spawning `dumpsys` subshells.
 pub fn query_current_foreground_task() -> Option<crate::platform::binder::ForegroundTask> {
     #[cfg(target_os = "android")]
     {
@@ -283,11 +229,7 @@ pub fn query_current_foreground_task() -> Option<crate::platform::binder::Foregr
             return Some(task);
         }
 
-        tracing::debug!(
-            target: "auriya::procfs",
-            "Both Binder and cpuset top-app returned no foreground app; trying dumpsys fallback"
-        );
-        query_foreground_from_dumpsys_throttled()
+        None
     }
 
     #[cfg(not(target_os = "android"))]
@@ -296,7 +238,7 @@ pub fn query_current_foreground_task() -> Option<crate::platform::binder::Foregr
     }
 }
 
-fn is_ignorable_system_proc(pkg: &str) -> bool {
+pub fn is_ignorable_system_proc(pkg: &str) -> bool {
     pkg == "system_server"
         || pkg == "surfaceflinger"
         || pkg == "zygote"
