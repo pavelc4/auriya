@@ -146,3 +146,51 @@ fn target_fps_matches_top_down_with_tolerance() {
     }
     assert_eq!(buf.target_fps, Some(120));
 }
+
+#[test]
+fn running_sum_fps_matches_exact_deque_average_across_transitions() {
+    let mut buf = FrameBuffer::new(TargetFps::Array(vec![60, 90, 120]));
+    let pattern = [
+        Duration::from_micros(16_667),
+        Duration::from_micros(17_200),
+        Duration::from_micros(16_100),
+        Duration::from_micros(11_111),
+        Duration::from_micros(8_333),
+    ];
+
+    for i in 0..1000usize {
+        let dt = match i {
+            0..350 => pattern[i % 3],
+            350..700 => Duration::from_micros(11_111 + (i % 5) as u64 * 100),
+            _ => Duration::from_micros(8_333 + (i % 7) as u64 * 50),
+        };
+        buf.push(dt);
+        if i % 97 == 0 && !buf.frametimes.is_empty() {
+            let expected_long =
+                buf.frametimes.len() as f64 / buf.frametimes.iter().sum::<Duration>().as_secs_f64();
+            let short_n = buf
+                .target_fps
+                .unwrap_or(60)
+                .min(buf.frametimes.len() as u32) as usize;
+            let expected_short = short_n as f64
+                / buf
+                    .frametimes
+                    .iter()
+                    .take(short_n)
+                    .sum::<Duration>()
+                    .as_secs_f64();
+            assert!(
+                (buf.current_fps_long - expected_long).abs() < 1e-6,
+                "iter {i}: long fps mismatch {} vs {}",
+                buf.current_fps_long,
+                expected_long
+            );
+            assert!(
+                (buf.current_fps_short - expected_short).abs() < 1e-6,
+                "iter {i}: short fps mismatch {} vs {}",
+                buf.current_fps_short,
+                expected_short
+            );
+        }
+    }
+}

@@ -46,6 +46,9 @@ pub struct FrameBuffer {
     pub state: BufferState,
     last_update: Instant,
     unusable_since: Option<Instant>,
+    sum_long_ns: u128,
+    sum_short_ns: u128,
+    short_window_cap: usize,
 }
 
 impl FrameBuffer {
@@ -60,6 +63,51 @@ impl FrameBuffer {
             state: BufferState::Unusable,
             last_update: Instant::now(),
             unusable_since: Some(Instant::now()),
+            sum_long_ns: 0,
+            sum_short_ns: 0,
+            short_window_cap: 60,
+        }
+    }
+
+    #[inline]
+    fn push_frametime_tracked(&mut self, dt: Duration, max_frames: usize) {
+        let short_target = self.target_fps.unwrap_or(60) as usize;
+        let cap_changed = short_target != self.short_window_cap;
+
+        while self.frametimes.len() >= max_frames {
+            if let Some(evicted) = self.frametimes.pop_back() {
+                let ns = evicted.as_nanos();
+                self.sum_long_ns = self.sum_long_ns.saturating_sub(ns);
+                if !cap_changed && self.frametimes.len() < self.short_window_cap {
+                    self.sum_short_ns = self.sum_short_ns.saturating_sub(ns);
+                }
+            }
+        }
+
+        let dt_ns = dt.as_nanos();
+        self.frametimes.push_front(dt);
+        self.sum_long_ns = self.sum_long_ns.saturating_add(dt_ns);
+
+        match (cap_changed, short_target) {
+            (_, 0) => {
+                self.short_window_cap = 0;
+                self.sum_short_ns = 0;
+            }
+            (true, cap) => {
+                self.short_window_cap = cap;
+                self.sum_short_ns = self
+                    .frametimes
+                    .iter()
+                    .take(cap)
+                    .map(Duration::as_nanos)
+                    .sum();
+            }
+            (false, cap) => {
+                self.sum_short_ns = self.sum_short_ns.saturating_add(dt_ns);
+                if let Some(shifted_out) = self.frametimes.get(cap) {
+                    self.sum_short_ns = self.sum_short_ns.saturating_sub(shifted_out.as_nanos());
+                }
+            }
         }
     }
 
@@ -70,14 +118,11 @@ impl FrameBuffer {
         self.last_update = Instant::now();
 
         let max_frames = self.target_fps.unwrap_or(144) as usize * 5;
-        while self.frametimes.len() >= max_frames {
-            self.frametimes.pop_back();
-        }
         while self.real_frametimes.len() >= max_frames {
             self.real_frametimes.pop_back();
         }
 
-        self.frametimes.push_front(frametime);
+        self.push_frametime_tracked(frametime, max_frames);
         self.real_frametimes.push_front(frametime);
         self.update_fps();
         self.try_become_usable();
@@ -96,13 +141,8 @@ impl FrameBuffer {
         // Bound the synthesized value so a long idle gap (app paused, screen off)
         // does not poison the long-window average for several seconds.
         let capped = dt.min(Duration::from_millis(500));
-        self.frametimes.push_front(capped);
-
         let max_frames = self.target_fps.unwrap_or(144) as usize * 5;
-        while self.frametimes.len() > max_frames {
-            self.frametimes.pop_back();
-        }
-
+        self.push_frametime_tracked(capped, max_frames);
         self.update_fps();
     }
 
@@ -113,6 +153,8 @@ impl FrameBuffer {
 
     pub fn reset_governor(&mut self) {
         self.frametimes.clear();
+        self.sum_long_ns = 0;
+        self.sum_short_ns = 0;
         self.current_fps_long = 0.0;
         self.current_fps_short = 0.0;
         self.mark_unusable();
@@ -121,6 +163,9 @@ impl FrameBuffer {
     pub fn clear(&mut self) {
         self.frametimes.clear();
         self.real_frametimes.clear();
+        self.sum_long_ns = 0;
+        self.sum_short_ns = 0;
+        self.short_window_cap = 60;
         self.current_fps_long = 0.0;
         self.current_fps_short = 0.0;
         self.target_fps = None;
@@ -167,25 +212,32 @@ impl FrameBuffer {
         self.frametimes.front().copied()
     }
 
+    #[inline]
     fn update_fps(&mut self) {
-        if self.frametimes.is_empty() {
+        let len = self.frametimes.len();
+        if len == 0 {
             return;
         }
 
-        let total_long: Duration = self.frametimes.iter().sum();
-        let avg_long = total_long.as_secs_f64() / self.frametimes.len() as f64;
-        self.current_fps_long = if avg_long > 0.0 { 1.0 / avg_long } else { 0.0 };
+        self.current_fps_long = match self.sum_long_ns {
+            0 => 0.0,
+            ns => len as f64 / (ns as f64 * 1e-9),
+        };
 
-        let short_count = self
-            .target_fps
-            .unwrap_or(60)
-            .min(self.frametimes.len() as u32) as usize;
-        let total_short: Duration = self.frametimes.iter().take(short_count).sum();
-        let avg_short = total_short.as_secs_f64() / short_count as f64;
-        self.current_fps_short = if avg_short > 0.0 {
-            1.0 / avg_short
-        } else {
-            0.0
+        let short_target = self.target_fps.unwrap_or(60) as usize;
+        if short_target != self.short_window_cap {
+            self.short_window_cap = short_target;
+            self.sum_short_ns = self
+                .frametimes
+                .iter()
+                .take(short_target)
+                .map(Duration::as_nanos)
+                .sum();
+        }
+        let short_count = short_target.min(len);
+        self.current_fps_short = match (short_count, self.sum_short_ns) {
+            (0, _) | (_, 0) => 0.0,
+            (count, ns) => count as f64 / (ns as f64 * 1e-9),
         };
     }
 
