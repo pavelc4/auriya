@@ -1,6 +1,5 @@
 package dev.auriya.app.ui.config.panes
 
-import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -18,7 +17,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.auriya.app.R
 import dev.auriya.app.data.OverlayPrefs
 import dev.auriya.app.ui.components.*
@@ -33,81 +34,56 @@ import kotlinx.coroutines.withContext
 @Composable
 fun FloatingOverlayContent(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val prefs = remember { OverlayPrefs.getInstance(context) }
-    var enableOverlay by remember { mutableStateOf(prefs.enabled) }
-    var showFps by remember { mutableStateOf(prefs.showFps) }
-    var roundFps by remember { mutableStateOf(prefs.roundFps) }
-    var showCpu by remember { mutableStateOf(prefs.showCpu) }
-    var showGpu by remember { mutableStateOf(prefs.showGpu) }
-    var showRam by remember { mutableStateOf(prefs.showRam) }
-    var showTemp by remember { mutableStateOf(prefs.showTemp) }
-    var showBattery by remember { mutableStateOf(prefs.showBattery) }
-
-    var overlayMode by remember { mutableStateOf(prefs.overlayMode) }
-    var cpuStyle by remember { mutableStateOf(prefs.cpuStyle) }
+    val config by prefs.configFlow.collectAsState()
     var showCpuStyleSheet by remember { mutableStateOf(false) }
-    var updateIntervalMs by remember { mutableStateOf(prefs.updateIntervalMs) }
 
-    var textSizeSp by remember { mutableStateOf(prefs.textSizeSp) }
-    var bgOpacity by remember { mutableStateOf(prefs.bgOpacity) }
-    var paddingDp by remember { mutableStateOf(prefs.paddingDp) }
-    var cornerRadiusDp by remember { mutableStateOf(prefs.cornerRadiusDp) }
+    fun canDrawOverlaysNow(): Boolean =
+        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
+            android.provider.Settings.canDrawOverlays(context)
 
-    val hasOverlayPermission =
-        remember {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                android.provider.Settings.canDrawOverlays(context)
-            } else {
-                true
+    var hasOverlayPermission by remember { mutableStateOf(canDrawOverlaysNow()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    val granted = canDrawOverlaysNow()
+                    hasOverlayPermission = granted
+                    if (prefs.enabled && granted && !dev.auriya.app.service.OverlayService.isRunning) {
+                        dev.auriya.app.service.OverlayService.start(context)
+                    } else if (prefs.enabled && !granted) {
+                        prefs.enabled = false
+                    }
+                }
             }
-        }
-
-    LaunchedEffect(enableOverlay) {
-        if (enableOverlay) {
-            if (!hasOverlayPermission) {
-                val intent =
-                    Intent(
-                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        android.net.Uri.parse("package:${context.packageName}"),
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
-            } else {
-                prefs.enabled = true
-                context.startService(Intent(context, dev.auriya.app.service.OverlayService::class.java))
-            }
-        } else {
-            prefs.enabled = false
-            context.stopService(Intent(context, dev.auriya.app.service.OverlayService::class.java))
-        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(hasOverlayPermission) {
-        if (hasOverlayPermission && enableOverlay) {
-            context.startService(Intent(context, dev.auriya.app.service.OverlayService::class.java))
-        }
-    }
-
-    var isGpuAvailable by remember { mutableStateOf(true) }
-
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            val stats = dev.auriya.app.data.stats.StatsParser.fetchStats()
-            val hasGpuIpc = stats?.gpu != null && ((stats.gpu.vendor != null && stats.gpu.vendor != "None") || (stats.gpu.mhz != null && stats.gpu.mhz > 0))
-            val sysfsGpu =
-                java.io.File("/sys/class/kgsl/kgsl-3d0/gpuclk").exists() ||
-                    java.io.File("/sys/class/kgsl/kgsl-3d0/clock_mhz").exists() ||
-                    java.io.File("/sys/kernel/gpu/gpu_clock").exists() ||
-                    java.io.File("/sys/kernel/ged/gpu/gpu_cur_freq").exists()
-            isGpuAvailable = hasGpuIpc || sysfsGpu
-        }
+    val isGpuAvailable by produceState(initialValue = true) {
+        value =
+            withContext(Dispatchers.IO) {
+                val stats = dev.auriya.app.data.stats.StatsParser.fetchStats()
+                val hasGpuIpc =
+                    stats?.gpu != null &&
+                        ((stats.gpu.vendor != null && stats.gpu.vendor != "None") || (stats.gpu.mhz != null && stats.gpu.mhz > 0))
+                val sysfsGpu =
+                    java.io.File("/sys/class/kgsl/kgsl-3d0/gpuclk").exists() ||
+                        java.io.File("/sys/class/kgsl/kgsl-3d0/clock_mhz").exists() ||
+                        java.io.File("/sys/kernel/gpu/gpu_clock").exists() ||
+                        java.io.File("/sys/kernel/ged/gpu/gpu_cur_freq").exists()
+                hasGpuIpc || sysfsGpu
+            }
     }
 
     val previewTelemetry =
-        remember(cpuStyle, roundFps) {
+        remember(config.cpuStyle, config.roundFps, config.isCompact) {
             OverlayTelemetry(
-                fps = if (roundFps) "120" else "119.8",
+                fps = if (config.roundFps) "120" else "119.8",
                 rawFps = 119.8f,
-                cpuText = if (cpuStyle == "overview") "34% @ 2.4 GHz" else "L 1.1 · M 1.7 · P 0.8",
+                cpuText = if (config.cpuStyle == "overview") "34% | 2.4 GHz" else "L 1.1 · M 1.7 · P 0.8",
                 cpuClusters = listOf("1.1", "1.7", "0.8"),
                 cpuClusterLabels = listOf("L", "M", "P"),
                 cpuClusterList =
@@ -127,10 +103,10 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
                         CpuCoreInfo(6, 1881L, 14f),
                         CpuCoreInfo(7, 2918L, 11f),
                     ),
-                cpuStyle = cpuStyle,
+                cpuStyle = config.cpuStyle,
                 cpuLoadPct = 34f,
                 maxCpuFreqGHz = 2.4f,
-                gpuText = "591M (24%)",
+                gpuText = if (config.isCompact) "24% · 580M" else "24% | 580M",
                 ramText = "5.4G",
                 tempText = "42°C",
                 batText = "37°C",
@@ -143,7 +119,7 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // --- 1. LIVE HUD PREVIEW ---
+        // 1. Live HUD preview
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(20.dp),
@@ -193,6 +169,7 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 96.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                             .border(
@@ -202,57 +179,77 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
                             .padding(16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    OverlayHud(
-                        telemetry = previewTelemetry,
-                        showFps = showFps,
-                        showCpu = showCpu,
-                        showGpu = showGpu,
-                        showRam = showRam,
-                        showTemp = showTemp,
-                        showBattery = showBattery,
-                        textSizeSp = textSizeSp,
-                        bgOpacity = bgOpacity,
-                        paddingDp = paddingDp,
-                        cornerRadiusDp = cornerRadiusDp,
-                        overlayMode = overlayMode,
-                    )
+                    if (config.hasEnabledMetrics()) {
+                        OverlayHud(
+                            telemetry = previewTelemetry,
+                            showFps = config.showFps,
+                            showCpu = config.showCpu,
+                            showGpu = config.showGpu,
+                            showRam = config.showRam,
+                            showTemp = config.showTemp,
+                            showBattery = config.showBattery,
+                            textSizeSp = config.textSizeSp,
+                            bgOpacity = config.bgOpacity,
+                            paddingDp = config.paddingDp,
+                            cornerRadiusDp = config.cornerRadiusDp,
+                            overlayMode = config.overlayMode,
+                        )
+                    } else {
+                        Text(
+                            text = "Enable at least one telemetry metric below to preview HUD",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = GoogleSansRounded,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
 
-        // --- 2. OVERLAY ACTIVATION SUBSECTION ---
+        // 2. Activation
         SettingsSubsection(
-            title =
-                androidx.compose.ui.res
-                    .stringResource(dev.auriya.app.R.string.overlay_sec_activation),
+            title = stringResource(R.string.overlay_sec_activation),
         ) {
             SwitchSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_show),
+                title = stringResource(R.string.overlay_show),
                 subtitle =
                     if (hasOverlayPermission) {
                         "Display real-time telemetry HUD over running apps"
                     } else {
                         "Tap to grant system overlay permission"
                     },
-                checked = enableOverlay,
-                onCheckedChange = { enableOverlay = it },
+                checked = config.enabled,
+                onCheckedChange = { enable ->
+                    if (enable && !canDrawOverlaysNow()) {
+                        prefs.enabled = true
+                        val intent =
+                            Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:${context.packageName}"),
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    } else {
+                        prefs.enabled = enable
+                        if (enable) {
+                            dev.auriya.app.service.OverlayService.start(context)
+                        } else {
+                            dev.auriya.app.service.OverlayService.stop(context)
+                        }
+                    }
+                },
                 icon = Icons.Rounded.Layers,
                 shape = itemShapeFor(0, 1),
             )
         }
 
-        // --- 3. TELEMETRY METRICS SUBSECTION ---
+        // 3. Telemetry metrics
         SettingsSubsection(
-            title =
-                androidx.compose.ui.res
-                    .stringResource(dev.auriya.app.R.string.overlay_sec_telemetry),
+            title = stringResource(R.string.overlay_sec_telemetry),
         ) {
             val metricsList =
                 buildList {
                     add("fps")
-                    if (showFps) add("round_fps")
+                    if (config.showFps) add("round_fps")
                     add("cpu")
                     if (isGpuAvailable) add("gpu")
                     add("ram")
@@ -262,39 +259,27 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
             val totalMetrics = metricsList.size
 
             SwitchSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_fps_counter),
-                subtitle =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_fps_counter_sub),
-                checked = showFps,
-                onCheckedChange = {
-                    showFps = it
-                    prefs.showFps = it
-                    restartOverlay(context)
-                },
+                title = stringResource(R.string.overlay_fps_counter),
+                subtitle = stringResource(R.string.overlay_fps_counter_sub),
+                checked = config.showFps,
+                onCheckedChange = { prefs.showFps = it },
                 icon = Icons.Rounded.Speed,
                 shape = itemShapeFor(metricsList.indexOf("fps"), totalMetrics),
             )
 
-            if (showFps) {
+            if (config.showFps) {
                 SwitchSettingItem(
-                    title =
-                        androidx.compose.ui.res
-                            .stringResource(dev.auriya.app.R.string.overlay_round_fps),
+                    title = stringResource(R.string.overlay_round_fps),
                     subtitle =
-                        if (roundFps) {
+                        if (config.roundFps) {
                             "Rounding to nearest integer (e.g. 120 FPS)"
                         } else {
                             "Showing decimal precision (e.g. 119.8 FPS)"
                         },
-                    checked = roundFps,
+                    checked = config.roundFps,
                     onCheckedChange = {
-                        roundFps = it
                         prefs.roundFps = it
                         dev.auriya.app.data.AppPrefs.getInstance(context).setRoundFps(it)
-                        restartOverlay(context)
                     },
                     icon = Icons.Rounded.Pin,
                     shape = itemShapeFor(metricsList.indexOf("round_fps"), totalMetrics),
@@ -302,159 +287,124 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
             }
 
             SwitchSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_cpu_clusters),
-                subtitle =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_cpu_clusters_sub),
-                checked = showCpu,
-                onCheckedChange = {
-                    showCpu = it
-                    prefs.showCpu = it
-                    restartOverlay(context)
-                },
+                title = stringResource(R.string.overlay_cpu_clusters),
+                subtitle = stringResource(R.string.overlay_cpu_clusters_sub),
+                checked = config.showCpu,
+                onCheckedChange = { prefs.showCpu = it },
                 icon = Icons.Rounded.Memory,
                 shape = itemShapeFor(metricsList.indexOf("cpu"), totalMetrics),
             )
 
             if (isGpuAvailable) {
                 SwitchSettingItem(
-                    title =
-                        androidx.compose.ui.res
-                            .stringResource(dev.auriya.app.R.string.overlay_gpu_metrics),
-                    subtitle =
-                        androidx.compose.ui.res
-                            .stringResource(dev.auriya.app.R.string.overlay_gpu_metrics_sub),
-                    checked = showGpu,
-                    onCheckedChange = {
-                        showGpu = it
-                        prefs.showGpu = it
-                        restartOverlay(context)
-                    },
+                    title = stringResource(R.string.overlay_gpu_metrics),
+                    subtitle = stringResource(R.string.overlay_gpu_metrics_sub),
+                    checked = config.showGpu,
+                    onCheckedChange = { prefs.showGpu = it },
                     icon = Icons.Rounded.DeveloperBoard,
                     shape = itemShapeFor(metricsList.indexOf("gpu"), totalMetrics),
                 )
             }
 
             SwitchSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_ram_usage),
-                subtitle =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_ram_usage_sub),
-                checked = showRam,
-                onCheckedChange = {
-                    showRam = it
-                    prefs.showRam = it
-                    restartOverlay(context)
-                },
+                title = stringResource(R.string.overlay_ram_usage),
+                subtitle = stringResource(R.string.overlay_ram_usage_sub),
+                checked = config.showRam,
+                onCheckedChange = { prefs.showRam = it },
                 icon = Icons.Rounded.PieChart,
                 shape = itemShapeFor(metricsList.indexOf("ram"), totalMetrics),
             )
 
             SwitchSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_cpu_temp),
-                subtitle =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_cpu_temp_sub),
-                checked = showTemp,
-                onCheckedChange = {
-                    showTemp = it
-                    prefs.showTemp = it
-                    restartOverlay(context)
-                },
+                title = stringResource(R.string.overlay_cpu_temp),
+                subtitle = stringResource(R.string.overlay_cpu_temp_sub),
+                checked = config.showTemp,
+                onCheckedChange = { prefs.showTemp = it },
                 icon = Icons.Rounded.Thermostat,
                 shape = itemShapeFor(metricsList.indexOf("temp"), totalMetrics),
             )
 
             SwitchSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_battery_temp),
-                subtitle =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_battery_temp_sub),
-                checked = showBattery,
-                onCheckedChange = {
-                    showBattery = it
-                    prefs.showBattery = it
-                    restartOverlay(context)
-                },
+                title = stringResource(R.string.overlay_battery_temp),
+                subtitle = stringResource(R.string.overlay_battery_temp_sub),
+                checked = config.showBattery,
+                onCheckedChange = { prefs.showBattery = it },
                 icon = Icons.Rounded.BatteryChargingFull,
                 shape = itemShapeFor(metricsList.indexOf("battery"), totalMetrics),
             )
         }
 
-        // --- 4. DISPLAY & LAYOUT FORMAT SUBSECTION ---
+        // 4. Display & layout format (matching Telemetry Metrics switch card style)
         SettingsSubsection(
-            title =
-                androidx.compose.ui.res
-                    .stringResource(dev.auriya.app.R.string.overlay_sec_display_layout),
+            title = stringResource(R.string.overlay_sec_display_layout),
         ) {
-            val totalLayoutItems = 2
+            val totalLayoutItems = if (config.isCompact) 2 else 3
 
-            SegmentedSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_hud_mode),
-                subtitle = if (overlayMode == "Full") "With labels (e.g. 120 FPS)" else "Numbers only (e.g. 120.0)",
-                icon = Icons.Rounded.Dashboard,
-                items = listOf("Full Info", "Minimalist"),
-                selectedIndex = if (overlayMode == "Full") 0 else 1,
-                onItemSelected = {
-                    overlayMode = if (it == 0) "Full" else "Minimal"
-                    prefs.overlayMode = overlayMode
-                    restartOverlay(context)
+            SwitchSettingItem(
+                title = stringResource(R.string.overlay_hud_mode),
+                subtitle =
+                    if (config.isCompact) {
+                        "Minimal compact layout (tight horizontal rows)"
+                    } else {
+                        "Full info layout (detailed vertical metric rows)"
+                    },
+                checked = config.isCompact,
+                onCheckedChange = { compact ->
+                    prefs.overlayMode = if (compact) "Minimal" else "Full"
                 },
+                icon = Icons.Rounded.ViewCompact,
                 shape = itemShapeFor(0, totalLayoutItems),
             )
 
-            ClickableSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_cpu_style),
+            SwitchSettingItem(
+                title = "Touch Passthrough",
                 subtitle =
-                    when (cpuStyle) {
-                        "tags" -> "Tags · Compact cluster badges"
-                        "clusters" -> "Clusters · little, big, prime breakdown"
-                        "cores" -> "Cores · cpu0 to cpu7 individual breakdown"
-                        else -> "Overview · Total CPU utilization & peak clock"
+                    if (config.touchPassthrough) {
+                        "Touches pass through HUD to underlying app"
+                    } else {
+                        "Drag HUD to reposition anywhere on screen"
                     },
-                icon = Icons.Rounded.Memory,
+                checked = config.touchPassthrough,
+                onCheckedChange = { prefs.touchPassthrough = it },
+                icon = Icons.Rounded.TouchApp,
                 shape = itemShapeFor(1, totalLayoutItems),
-                onClick = { showCpuStyleSheet = true },
-                showChevron = true,
             )
+
+            if (!config.isCompact) {
+                ClickableSettingItem(
+                    title = stringResource(R.string.overlay_cpu_style),
+                    subtitle =
+                        when (config.cpuStyle) {
+                            "tags" -> "Tags · Compact cluster badges"
+                            "clusters" -> "Clusters · little, big, prime breakdown"
+                            "cores" -> "Cores · cpu0 to cpu7 individual breakdown"
+                            else -> "Overview · Total CPU utilization & peak clock"
+                        },
+                    icon = Icons.Rounded.Memory,
+                    shape = itemShapeFor(2, totalLayoutItems),
+                    onClick = { showCpuStyleSheet = true },
+                    showChevron = true,
+                )
+            }
         }
 
-        // --- 5. OVERLAY TUNING SUBSECTION ---
+        // 5. Overlay tuning (updates HUD live via configFlow without restarting service)
         SettingsSubsection(
-            title =
-                androidx.compose.ui.res
-                    .stringResource(dev.auriya.app.R.string.overlay_sec_tuning),
+            title = stringResource(R.string.overlay_sec_tuning),
         ) {
             val totalTuningItems = 5
-            val currentIntervalSec = updateIntervalMs / 1000f
+            var draftIntervalMs by remember(config.updateIntervalMs) { mutableLongStateOf(config.updateIntervalMs) }
+            val currentIntervalSec = draftIntervalMs / 1000f
 
             SliderSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_update_interval),
-                description =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_update_interval_desc),
+                title = stringResource(R.string.overlay_update_interval),
+                description = stringResource(R.string.overlay_update_interval_desc),
                 icon = Icons.Rounded.HourglassEmpty,
                 value = currentIntervalSec.coerceIn(0.2f, 5.0f),
                 onValueChange = {
-                    val valueMs = (it * 1000).toLong().coerceIn(200L, 5000L)
-                    updateIntervalMs = valueMs
-                    prefs.updateIntervalMs = valueMs
+                    draftIntervalMs = (it * 1000).toLong().coerceIn(200L, 5000L)
                 },
-                onValueChangeFinished = { restartOverlay(context) },
+                onValueChangeFinished = { prefs.updateIntervalMs = draftIntervalMs },
                 valueRange = 0.2f..5.0f,
                 displayValueFormatter = { "%.1f s".format(it) },
                 shape = itemShapeFor(0, totalTuningItems),
@@ -462,17 +412,12 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
             )
 
             SliderSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_text_size),
+                title = stringResource(R.string.overlay_text_size),
                 description = stringResource(R.string.overlay_text_size_desc),
                 icon = Icons.Rounded.TextFields,
-                value = textSizeSp,
-                onValueChange = {
-                    textSizeSp = it
-                    prefs.textSizeSp = it
-                },
-                onValueChangeFinished = { restartOverlay(context) },
+                value = config.textSizeSp,
+                onValueChange = { prefs.textSizeSp = it },
+                onValueChangeFinished = {},
                 valueRange = 8f..20f,
                 displayValueFormatter = { "${it.toInt()} sp" },
                 shape = itemShapeFor(1, totalTuningItems),
@@ -480,51 +425,36 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
             )
 
             SliderSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_opacity),
+                title = stringResource(R.string.overlay_opacity),
                 description = stringResource(R.string.overlay_opacity_desc),
                 icon = Icons.Rounded.Opacity,
-                value = bgOpacity,
-                onValueChange = {
-                    bgOpacity = it
-                    prefs.bgOpacity = it
-                },
-                onValueChangeFinished = { restartOverlay(context) },
+                value = config.bgOpacity,
+                onValueChange = { prefs.bgOpacity = it },
+                onValueChangeFinished = {},
                 valueRange = 0f..1f,
                 displayValueFormatter = { "${(it * 100).toInt()}%" },
                 shape = itemShapeFor(2, totalTuningItems),
             )
 
             SliderSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_padding),
+                title = stringResource(R.string.overlay_padding),
                 description = stringResource(R.string.overlay_padding_desc),
                 icon = Icons.Rounded.AspectRatio,
-                value = paddingDp,
-                onValueChange = {
-                    paddingDp = it
-                    prefs.paddingDp = it
-                },
-                onValueChangeFinished = { restartOverlay(context) },
+                value = config.paddingDp,
+                onValueChange = { prefs.paddingDp = it },
+                onValueChangeFinished = {},
                 valueRange = 4f..24f,
                 displayValueFormatter = { "${it.toInt()} dp" },
                 shape = itemShapeFor(3, totalTuningItems),
             )
 
             SliderSettingItem(
-                title =
-                    androidx.compose.ui.res
-                        .stringResource(dev.auriya.app.R.string.overlay_corner_radius),
+                title = stringResource(R.string.overlay_corner_radius),
                 description = stringResource(R.string.overlay_corner_radius_desc),
                 icon = Icons.Rounded.RoundedCorner,
-                value = cornerRadiusDp,
-                onValueChange = {
-                    cornerRadiusDp = it
-                    prefs.cornerRadiusDp = it
-                },
-                onValueChangeFinished = { restartOverlay(context) },
+                value = config.cornerRadiusDp,
+                onValueChange = { prefs.cornerRadiusDp = it },
+                onValueChangeFinished = {},
                 valueRange = 0f..32f,
                 displayValueFormatter = { "${it.toInt()} dp" },
                 shape = itemShapeFor(4, totalTuningItems),
@@ -534,34 +464,9 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
 
     if (showCpuStyleSheet) {
         CpuMetricStyleBottomSheet(
-            selectedStyle = cpuStyle,
-            onStyleSelected = {
-                cpuStyle = it
-                prefs.cpuStyle = it
-                restartOverlay(context)
-            },
+            selectedStyle = config.cpuStyle,
+            onStyleSelected = { prefs.cpuStyle = it },
             onDismiss = { showCpuStyleSheet = false },
         )
-    }
-}
-
-private fun restartOverlay(context: Context) {
-    val prefs = OverlayPrefs.getInstance(context)
-    val enabled = prefs.enabled
-    val hasPermission =
-        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
-            android.provider.Settings.canDrawOverlays(context)
-
-    if (enabled && hasPermission) {
-        val intent = Intent(context, dev.auriya.app.service.OverlayService::class.java).apply {
-            action = "dev.auriya.action.UPDATE_OVERLAY_CONFIG"
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
-        }
-    } else {
-        context.stopService(Intent(context, dev.auriya.app.service.OverlayService::class.java))
     }
 }

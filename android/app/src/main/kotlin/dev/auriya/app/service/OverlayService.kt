@@ -5,35 +5,22 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
 import android.view.WindowManager
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
-import dev.auriya.app.R
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -47,8 +34,9 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.auriya.app.MainActivity
+import dev.auriya.app.R
+import dev.auriya.app.data.OverlayConfigSnapshot
 import dev.auriya.app.data.OverlayPrefs
-import dev.auriya.app.data.RootShell
 import dev.auriya.app.data.stats.Stats
 import dev.auriya.app.data.stats.StatsParser
 import dev.auriya.app.ui.overlay.components.CpuClusterInfo
@@ -56,12 +44,16 @@ import dev.auriya.app.ui.overlay.components.CpuCoreInfo
 import dev.auriya.app.ui.overlay.components.OverlayHud
 import dev.auriya.app.ui.overlay.components.OverlayTelemetry
 import dev.auriya.app.ui.theme.AuriyaTheme
-import dev.auriya.app.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -166,74 +158,46 @@ class OverlayService :
     ViewModelStoreOwner,
     SavedStateRegistryOwner {
     private lateinit var wm: WindowManager
+    private lateinit var prefs: OverlayPrefs
     private var overlayView: ComposeView? = null
     private var pollingJob: Job? = null
-    private lateinit var params: WindowManager.LayoutParams
+    private var params: WindowManager.LayoutParams? = null
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var isDisplayAttached = true
+    private var activeIntervalMs = -1L
+
+    @Volatile
+    private var lastStats: Stats? = null
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val viewModelStore: ViewModelStore = ViewModelStore()
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateRegistryController.savedStateRegistry
 
-    data class TelemetryData(
-        val fps: String = "--",
-        val cpuClusters: List<String> = emptyList(),
-        val cpuClusterLabels: List<String> = emptyList(),
-        val cpuClusterList: List<CpuClusterInfo> = emptyList(),
-        val cpuCoreList: List<CpuCoreInfo> = emptyList(),
-        val cpuLoadPct: Float = 0f,
-        val maxCpuFreqGHz: Float = 0f,
-        val gpuFreq: String = "--",
-        val gpuLoad: String = "--",
-        val cpuTemp: String = "--",
-        val batTemp: String = "--",
-        val ram: String = "--",
-        val rawFps: Float = 0f,
-        val rawCpuTemp: Float = 0f,
-        val rawBatTemp: Float = 0f,
-        val hasGpu: Boolean = false,
-    )
+    private val telemetryFlow = MutableStateFlow(OverlayTelemetry())
 
-    data class OverlayConfigState(
-        val showFps: Boolean = false,
-        val roundFps: Boolean = true,
-        val showCpu: Boolean = false,
-        val showGpu: Boolean = false,
-        val showRam: Boolean = false,
-        val showTemp: Boolean = false,
-        val showBattery: Boolean = false,
-        val textSizeSp: Float = 12f,
-        val bgOpacity: Float = 1f,
-        val paddingDp: Float = 8f,
-        val cornerRadiusDp: Float = 16f,
-        val overlayMode: String = "Full",
-        val cpuStyle: String = "tags",
-    )
+    private val displayReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent,
+            ) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        isDisplayAttached = false
+                        stopPolling()
+                    }
 
-    private val telemetryState = mutableStateOf(TelemetryData())
-    private val configState = mutableStateOf(OverlayConfigState())
-
-    private fun refreshConfig() {
-        val prefs = OverlayPrefs.getInstance(this)
-        configState.value =
-            OverlayConfigState(
-                showFps = prefs.showFps,
-                roundFps = prefs.roundFps,
-                showCpu = prefs.showCpu,
-                showGpu = prefs.showGpu,
-                showRam = prefs.showRam,
-                showTemp = prefs.showTemp,
-                showBattery = prefs.showBattery,
-                textSizeSp = prefs.textSizeSp,
-                bgOpacity = prefs.bgOpacity,
-                paddingDp = prefs.paddingDp,
-                cornerRadiusDp = prefs.cornerRadiusDp,
-                overlayMode = prefs.overlayMode,
-                cpuStyle = prefs.cpuStyle,
-            )
-    }
+                    Intent.ACTION_SCREEN_ON -> {
+                        isDisplayAttached = true
+                        startPolling(prefs.configFlow.value.updateIntervalMs)
+                    }
+                }
+            }
+        }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -243,7 +207,32 @@ class OverlayService :
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        refreshConfig()
+        prefs = OverlayPrefs.getInstance(this)
+        registerDisplayReceiver()
+
+        serviceScope.launch {
+            prefs.configFlow.collect { cfg ->
+                updateTouchPassthrough(cfg.touchPassthrough)
+                val cached = lastStats
+                if (cached != null && cfg.hasEnabledMetrics()) {
+                    val updated = withContext(Dispatchers.IO) { queryTelemetry(cached, cfg) }
+                    if (updated != telemetryFlow.value) {
+                        telemetryFlow.value = updated
+                    }
+                }
+            }
+        }
+
+        serviceScope.launch {
+            prefs.configFlow
+                .map { it.updateIntervalMs.coerceIn(200L, 5000L) }
+                .distinctUntilChanged()
+                .collect { intervalMs ->
+                    if (isDisplayAttached && overlayView != null) {
+                        startPolling(intervalMs)
+                    }
+                }
+        }
     }
 
     override fun onStartCommand(
@@ -252,14 +241,29 @@ class OverlayService :
         startId: Int,
     ): Int {
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         startAsForeground()
-        refreshConfig()
         if (overlayView == null) {
             createOverlay()
         }
-        pollingJob?.cancel()
-        startPolling()
+        val intervalMs = prefs.configFlow.value.updateIntervalMs.coerceIn(200L, 5000L)
+        if (pollingJob?.isActive != true || activeIntervalMs != intervalMs) {
+            startPolling(intervalMs)
+        }
         return START_STICKY
+    }
+
+    private fun registerDisplayReceiver() {
+        val filter =
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(displayReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(displayReceiver, filter)
+        }
     }
 
     private fun startAsForeground() {
@@ -300,8 +304,22 @@ class OverlayService :
         startForeground(1003, notification)
     }
 
+    private fun buildWindowFlags(passthrough: Boolean): Int =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            if (passthrough) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0
+
+    private fun updateTouchPassthrough(enabled: Boolean) {
+        val lp = params ?: return
+        val view = overlayView ?: return
+        val nextFlags = buildWindowFlags(enabled)
+        if (lp.flags != nextFlags) {
+            lp.flags = nextFlags
+            runCatching { wm.updateViewLayout(view, lp) }
+        }
+    }
+
     private fun createOverlay() {
-        val prefs = OverlayPrefs.getInstance(this)
         overlayView =
             ComposeView(this).apply {
                 setViewTreeLifecycleOwner(this@OverlayService)
@@ -310,117 +328,14 @@ class OverlayService :
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
                 setContent {
                     AuriyaTheme(prefs = null) {
-                        val config = configState.value
-                        val showFps = config.showFps
-                        val showCpu = config.showCpu
-                        val showGpu = config.showGpu
-                        val showRam = config.showRam
-                        val showTemp = config.showTemp
-                        val showBattery = config.showBattery
-                        val hasAnyMetric = showFps || showCpu || showGpu || showRam || showTemp || showBattery
+                        val config by prefs.configFlow.collectAsState()
+                        if (config.hasEnabledMetrics()) {
+                            val telemetry by telemetryFlow.collectAsState()
 
-                        val textSizeSp = config.textSizeSp
-                        val bgOpacity = config.bgOpacity
-                        val paddingDp = config.paddingDp
-                        val cornerRadiusDp = config.cornerRadiusDp
-                        val overlayMode = config.overlayMode
-                        val cpuStyle = config.cpuStyle
-
-                        if (hasAnyMetric) {
-                            val data = telemetryState.value
-                            val isMinimal = overlayMode == "Minimal"
-                            val cpuText =
-                                if (showCpu && (data.cpuClusters.isNotEmpty() || data.cpuLoadPct > 0f)) {
-                                    when (cpuStyle) {
-                                        "tags" -> {
-                                            if (data.cpuClusterLabels.isNotEmpty()) {
-                                                data.cpuClusterLabels.zip(data.cpuClusters).joinToString(" ") { (lbl, frq) -> "$lbl$frq" }
-                                            } else {
-                                                data.cpuClusters.joinToString(" ")
-                                            }
-                                        }
-
-                                        "load_peak" -> {
-                                            if (isMinimal) {
-                                                "%.0f%% @ %.1fG".format(data.cpuLoadPct, data.maxCpuFreqGHz)
-                                            } else {
-                                                "%.0f%% @ %.1f GHz".format(data.cpuLoadPct, data.maxCpuFreqGHz)
-                                            }
-                                        }
-
-                                        "pipe" -> {
-                                            data.cpuClusters.joinToString(" | ") + "G"
-                                        }
-
-                                        else -> {
-                                            if (isMinimal) {
-                                                data.cpuClusters.joinToString("/") + "G"
-                                            } else {
-                                                data.cpuClusters.joinToString("/") + " GHz"
-                                            }
-                                        }
-                                    }
+                            val dragModifier =
+                                if (config.touchPassthrough) {
+                                    Modifier
                                 } else {
-                                    ""
-                                }
-
-                            val gpuText =
-                                if (showGpu && data.hasGpu && data.gpuFreq != "--") {
-                                    "${data.gpuFreq} (${data.gpuLoad})"
-                                } else {
-                                    ""
-                                }
-
-                            val ramText = if (showRam && data.ram != "--") data.ram else ""
-
-                            val tempText =
-                                if (showTemp && data.cpuTemp != "--") {
-                                    if (isMinimal) data.cpuTemp.removeSuffix("C") else data.cpuTemp
-                                } else {
-                                    ""
-                                }
-
-                            val batText =
-                                if (showBattery && data.batTemp != "--") {
-                                    if (isMinimal) data.batTemp.removeSuffix("C") else data.batTemp
-                                } else {
-                                    ""
-                                }
-
-                            val telemetry =
-                                OverlayTelemetry(
-                                    fps = data.fps,
-                                    rawFps = data.rawFps,
-                                    cpuText = cpuText,
-                                    cpuClusters = data.cpuClusters,
-                                    cpuClusterLabels = data.cpuClusterLabels,
-                                    cpuClusterList = data.cpuClusterList,
-                                    cpuCoreList = data.cpuCoreList,
-                                    cpuStyle = cpuStyle,
-                                    cpuLoadPct = data.cpuLoadPct,
-                                    maxCpuFreqGHz = data.maxCpuFreqGHz,
-                                    gpuText = gpuText,
-                                    ramText = ramText,
-                                    tempText = tempText,
-                                    batText = batText,
-                                    rawCpuTemp = data.rawCpuTemp,
-                                    rawBatTemp = data.rawBatTemp,
-                                )
-
-                            OverlayHud(
-                                telemetry = telemetry,
-                                showFps = showFps,
-                                showCpu = showCpu,
-                                showGpu = showGpu,
-                                showRam = showRam,
-                                showTemp = showTemp,
-                                showBattery = showBattery,
-                                textSizeSp = textSizeSp,
-                                bgOpacity = bgOpacity,
-                                paddingDp = paddingDp,
-                                cornerRadiusDp = cornerRadiusDp,
-                                overlayMode = overlayMode,
-                                modifier =
                                     Modifier.pointerInput(Unit) {
                                         var accX = 0f
                                         var accY = 0f
@@ -429,18 +344,21 @@ class OverlayService :
 
                                         detectDragGestures(
                                             onDragStart = {
+                                                val lp = params ?: return@detectDragGestures
                                                 val dm = resources.displayMetrics
                                                 screenW = dm.widthPixels
                                                 screenH = dm.heightPixels
-                                                accX = params.x.toFloat()
-                                                accY = params.y.toFloat()
+                                                accX = lp.x.toFloat()
+                                                accY = lp.y.toFloat()
                                             },
                                             onDragEnd = {
-                                                prefs.overlayX = params.x
-                                                prefs.overlayY = params.y
+                                                val lp = params ?: return@detectDragGestures
+                                                prefs.overlayX = lp.x
+                                                prefs.overlayY = lp.y
                                             },
                                         ) { change, dragAmount ->
                                             change.consume()
+                                            val lp = params ?: return@detectDragGestures
                                             accX += dragAmount.x
                                             accY += dragAmount.y
                                             val viewW = overlayView?.width ?: 0
@@ -451,13 +369,29 @@ class OverlayService :
                                             val newX = accX.roundToInt().coerceIn(0, maxX)
                                             val newY = accY.roundToInt().coerceIn(0, maxY)
 
-                                            if (newX != params.x || newY != params.y) {
-                                                params.x = newX
-                                                params.y = newY
-                                                overlayView?.let { wm.updateViewLayout(it, params) }
+                                            if (newX != lp.x || newY != lp.y) {
+                                                lp.x = newX
+                                                lp.y = newY
+                                                overlayView?.let { runCatching { wm.updateViewLayout(it, lp) } }
                                             }
                                         }
-                                    },
+                                    }
+                                }
+
+                            OverlayHud(
+                                telemetry = telemetry,
+                                showFps = config.showFps,
+                                showCpu = config.showCpu,
+                                showGpu = config.showGpu,
+                                showRam = config.showRam,
+                                showTemp = config.showTemp,
+                                showBattery = config.showBattery,
+                                textSizeSp = config.textSizeSp,
+                                bgOpacity = config.bgOpacity,
+                                paddingDp = config.paddingDp,
+                                cornerRadiusDp = config.cornerRadiusDp,
+                                overlayMode = config.overlayMode,
+                                modifier = dragModifier,
                             )
                         }
                     }
@@ -477,8 +411,8 @@ class OverlayService :
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                    android.graphics.PixelFormat.TRANSPARENT,
+                    buildWindowFlags(prefs.touchPassthrough),
+                    PixelFormat.TRANSLUCENT,
                 ).apply {
                     gravity = Gravity.TOP or Gravity.START
                     x = posX
@@ -488,173 +422,256 @@ class OverlayService :
         wm.addView(overlayView, params)
     }
 
-    private fun startPolling() {
-        val prefs = OverlayPrefs.getInstance(this)
-        val interval = prefs.updateIntervalMs.coerceIn(200L, 10000L)
-
+    private fun startPolling(intervalMs: Long) {
+        if (!isDisplayAttached) return
+        val interval = intervalMs.coerceIn(200L, 5000L)
+        activeIntervalMs = interval
+        pollingJob?.cancel()
         pollingJob =
-            CoroutineScope(Dispatchers.IO + Job()).launch {
+            serviceScope.launch(Dispatchers.IO) {
                 while (isActive) {
+                    val cfg = prefs.configFlow.value
+                    if (!cfg.hasEnabledMetrics()) {
+                        delay(1500L)
+                        continue
+                    }
                     try {
                         StatsParser.streamStats(interval).collect { stats ->
-                            val data = queryTelemetry(stats)
-                            withContext(Dispatchers.Main) {
-                                telemetryState.value = data
+                            lastStats = stats
+                            val currentCfg = prefs.configFlow.value
+                            val data = queryTelemetry(stats, currentCfg)
+                            if (data != telemetryFlow.value) {
+                                telemetryFlow.value = data
                             }
                         }
                     } catch (e: CancellationException) {
-                        break
+                        throw e
                     } catch (_: Throwable) {
-                        delay(1000L)
+                        delay(800L)
                     }
                 }
             }
     }
 
-    private fun queryTelemetry(stats: Stats? = null): TelemetryData {
+    private fun stopPolling() {
+        pollingJob?.cancel()
+        pollingJob = null
+        activeIntervalMs = -1L
+    }
+
+    private fun queryTelemetry(
+        stats: Stats?,
+        config: OverlayConfigSnapshot,
+    ): OverlayTelemetry {
         // 1. FPS
-        var fpsVal = "0"
+        var fpsVal = "--"
         var rawFpsNum = 0f
-        val roundFps = OverlayPrefs.getInstance(this).roundFps
-        if (stats?.fps != null && stats.fps.avg > 0) {
-            fpsVal =
-                dev.auriya.app.data.AppPrefs
-                    .formatFps(stats.fps.avg, roundFps)
-            rawFpsNum = stats.fps.avg.toFloat()
+        if (config.showFps) {
+            if (stats?.fps != null && stats.fps.avg > 0) {
+                fpsVal = dev.auriya.app.data.AppPrefs.formatFps(stats.fps.avg, config.roundFps)
+                rawFpsNum = stats.fps.avg.toFloat()
+            } else {
+                fpsVal = "0"
+            }
         }
 
-        // 3. CPU Clusters & Load
+        // 2. CPU Clusters & Load (samples at the exact chosen stream interval)
         val cpuClusters = mutableListOf<String>()
         val cpuClusterLabels = mutableListOf<String>()
         val cpuClusterList = mutableListOf<CpuClusterInfo>()
         val cpuCoreList = mutableListOf<CpuCoreInfo>()
         var maxFreqKHz = 0L
+        var cpuLoadPct = 0f
 
-        val procStat = CpuStatReader.readCpuLoads()
-        val cpuLoadPct = if (stats?.cpu?.load_pct != null && stats.cpu.load_pct > 0f) stats.cpu.load_pct else procStat.totalLoadPct
-
-        stats?.cpu?.cores?.let { cores ->
-            val clustersMap = mutableMapOf<Int, MutableList<Long>>()
-            val clusterLoadsMap = mutableMapOf<Int, MutableList<Float>>()
-            val clusterNameMap = mutableMapOf<Int, String>()
-            val clusterLabelMap = mutableMapOf<Int, String>()
-
-            cores.forEach { core ->
-                val mhz = core.khz / 1000L
-                val coreLoad = if (core.load_pct > 0f) core.load_pct else (procStat.coreLoads[core.id] ?: cpuLoadPct)
-                cpuCoreList.add(CpuCoreInfo(core.id, mhz, coreLoad))
-
-                val (clusterId, name, label) =
-                    when (core.cluster.lowercase().trim()) {
-                        "little", "0" -> Triple(0, "little", "L")
-                        "big", "mid", "1" -> Triple(1, "big", if (cores.any { it.cluster.equals("prime", ignoreCase = true) }) "M" else "B")
-                        "prime", "2" -> Triple(2, "prime", "P")
-                        else -> Triple(core.cluster.toIntOrNull() ?: 0, "cpu${core.cluster}", "C${core.cluster}")
-                    }
-                if (core.khz > 0) {
-                    clustersMap.getOrPut(clusterId) { mutableListOf() }.add(core.khz)
-                    clusterLoadsMap.getOrPut(clusterId) { mutableListOf() }.add(coreLoad)
-                    clusterNameMap[clusterId] = name
-                    clusterLabelMap[clusterId] = label
-                    if (core.khz > maxFreqKHz) maxFreqKHz = core.khz
+        if (config.showCpu) {
+            val needProcStat =
+                (stats?.cpu?.load_pct == null || stats.cpu.load_pct <= 0f) ||
+                    (config.cpuStyle == "cores" && stats.cpu.cores.any { it.load_pct <= 0f })
+            val procStat = if (needProcStat) CpuStatReader.readCpuLoads() else null
+            cpuLoadPct =
+                if (stats?.cpu?.load_pct != null && stats.cpu.load_pct > 0f) {
+                    stats.cpu.load_pct
+                } else {
+                    procStat?.totalLoadPct ?: 0f
                 }
-            }
-            clustersMap.keys.sorted().forEach { cId ->
-                val freqs = clustersMap[cId]!!
-                val avgFreqKHz = freqs.average()
-                val freqGHz = avgFreqKHz / 1_000_000.0
-                val avgLoad = clusterLoadsMap[cId]?.average()?.toFloat() ?: cpuLoadPct
-                val avgMhz = (avgFreqKHz / 1000.0).toLong()
 
-                cpuClusters.add("%.1f".format(freqGHz))
-                cpuClusterLabels.add(clusterLabelMap[cId] ?: "C")
-                cpuClusterList.add(CpuClusterInfo(clusterNameMap[cId] ?: "cluster", avgMhz, avgLoad))
+            stats?.cpu?.cores?.let { cores ->
+                val clustersMap = mutableMapOf<Int, MutableList<Long>>()
+                val clusterLoadsMap = mutableMapOf<Int, MutableList<Float>>()
+                val clusterNameMap = mutableMapOf<Int, String>()
+                val clusterLabelMap = mutableMapOf<Int, String>()
+                val hasPrime = cores.any { it.cluster.equals("prime", ignoreCase = true) }
+
+                cores.forEach { core ->
+                    val mhz = core.khz / 1000L
+                    val coreLoad = if (core.load_pct > 0f) core.load_pct else (procStat?.coreLoads?.get(core.id) ?: cpuLoadPct)
+                    cpuCoreList.add(CpuCoreInfo(core.id, mhz, coreLoad))
+
+                    val (clusterId, name, label) =
+                        when (core.cluster.lowercase().trim()) {
+                            "little", "0" -> Triple(0, "little", "L")
+                            "big", "mid", "1" -> Triple(1, "big", if (hasPrime) "M" else "B")
+                            "prime", "2" -> Triple(2, "prime", "P")
+                            else -> Triple(core.cluster.toIntOrNull() ?: 0, "cpu${core.cluster}", "C${core.cluster}")
+                        }
+                    if (core.khz > 0) {
+                        clustersMap.getOrPut(clusterId) { mutableListOf() }.add(core.khz)
+                        clusterLoadsMap.getOrPut(clusterId) { mutableListOf() }.add(coreLoad)
+                        clusterNameMap[clusterId] = name
+                        clusterLabelMap[clusterId] = label
+                        if (core.khz > maxFreqKHz) maxFreqKHz = core.khz
+                    }
+                }
+                clustersMap.keys.sorted().forEach { cId ->
+                    val freqs = clustersMap[cId]!!
+                    val avgFreqKHz = freqs.average()
+                    val freqGHz = avgFreqKHz / 1_000_000.0
+                    val avgLoad = clusterLoadsMap[cId]?.average()?.toFloat() ?: cpuLoadPct
+                    val avgMhz = (avgFreqKHz / 1000.0).toLong()
+
+                    cpuClusters.add("%.1f".format(freqGHz))
+                    cpuClusterLabels.add(clusterLabelMap[cId] ?: "C")
+                    cpuClusterList.add(CpuClusterInfo(clusterNameMap[cId] ?: "cluster", avgMhz, avgLoad))
+                }
             }
         }
         val maxCpuFreqGHz = if (maxFreqKHz > 0) maxFreqKHz / 1_000_000f else 0f
 
-        // 4. GPU
+        // 3. GPU
         var gpuFreqVal = "--"
         var gpuLoadVal = "--"
         var hasGpuDevice = false
-        stats?.gpu?.let { gpu ->
-            if (gpu.vendor != null && gpu.vendor != "None" && !gpu.vendor.contains("None")) {
-                hasGpuDevice = true
-            }
-            if (gpu.mhz != null && gpu.mhz > 0) {
-                gpuFreqVal = "${gpu.mhz}M"
-                hasGpuDevice = true
-            }
-            if (gpu.load_pct != null) {
-                gpuLoadVal = "${gpu.load_pct}%"
-            }
-        }
-
-        // 5. CPU Temp
-        var cpuTempVal = "--"
-        var rawCpuTempNum = 0f
-        stats?.thermal?.cpu_c?.let { temp ->
-            if (temp > 0f) {
-                cpuTempVal = "%.0f°C".format(temp)
-                rawCpuTempNum = temp
-            }
-        }
-
-        // 6. Battery Temp (from IPC stats.thermal.battery_c with BatteryManager fallback)
-        var batTempVal = "--"
-        var rawBatTempNum = 0f
-        val ipcBatTemp = stats?.thermal?.battery_c
-        if (ipcBatTemp != null && ipcBatTemp > 0f) {
-            batTempVal = "%.0f°C".format(ipcBatTemp)
-            rawBatTempNum = ipcBatTemp
-        } else {
-            runCatching {
-                val intent = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
-                val raw = intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
-                if (raw > 0) {
-                    val c = raw / 10.0f
-                    batTempVal = "%.0f°C".format(c)
-                    rawBatTempNum = c
+        if (config.showGpu) {
+            stats?.gpu?.let { gpu ->
+                if (gpu.vendor != null && gpu.vendor != "None" && !gpu.vendor.contains("None")) {
+                    hasGpuDevice = true
+                }
+                if (gpu.mhz != null && gpu.mhz > 0) {
+                    gpuFreqVal = "${gpu.mhz}M"
+                    hasGpuDevice = true
+                }
+                if (gpu.load_pct != null) {
+                    gpuLoadVal = "${gpu.load_pct}%"
                 }
             }
         }
 
-        // 7. Memory (RAM)
-        var ramVal = "--"
-        runCatching {
-            val actManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            val memInfo = ActivityManager.MemoryInfo()
-            actManager.getMemoryInfo(memInfo)
-            val usedBytes = memInfo.totalMem - memInfo.availMem
-            val usedGB = usedBytes / (1024.0 * 1024.0 * 1024.0)
-            ramVal = "%.1fG".format(usedGB)
+        // 4. CPU Temp
+        var cpuTempVal = "--"
+        var rawCpuTempNum = 0f
+        if (config.showTemp) {
+            stats?.thermal?.cpu_c?.let { temp ->
+                if (temp > 0f) {
+                    cpuTempVal = "%.0f°C".format(temp)
+                    rawCpuTempNum = temp
+                }
+            }
         }
 
-        return TelemetryData(
+        // 5. Battery Temp (IPC primary; BatteryManager fallback at same stream interval)
+        var batTempVal = "--"
+        var rawBatTempNum = 0f
+        if (config.showBattery) {
+            val ipcBatTemp = stats?.thermal?.battery_c
+            if (ipcBatTemp != null && ipcBatTemp > 0f) {
+                batTempVal = "%.0f°C".format(ipcBatTemp)
+                rawBatTempNum = ipcBatTemp
+            } else {
+                runCatching {
+                    val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val raw = intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+                    if (raw > 0) {
+                        val c = raw / 10.0f
+                        batTempVal = "%.0f°C".format(c)
+                        rawBatTempNum = c
+                    }
+                }
+            }
+        }
+
+        // 6. Memory (RAM, updated at the same stream interval)
+        var ramVal = "--"
+        if (config.showRam) {
+            runCatching {
+                val actManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val memInfo = ActivityManager.MemoryInfo()
+                actManager.getMemoryInfo(memInfo)
+                val usedBytes = memInfo.totalMem - memInfo.availMem
+                val usedGB = usedBytes / (1024.0 * 1024.0 * 1024.0)
+                ramVal = "%.1fG".format(usedGB)
+            }
+        }
+
+        val cpuText =
+            if (config.showCpu && (cpuClusters.isNotEmpty() || cpuLoadPct > 0f)) {
+                when (config.cpuStyle) {
+                    "tags" ->
+                        if (cpuClusterLabels.isNotEmpty()) {
+                            cpuClusterLabels.zip(cpuClusters).joinToString(" · ") { (lbl, frq) -> "$lbl $frq" }
+                        } else {
+                            cpuClusters.joinToString(" ")
+                        }
+
+                    "overview", "load_peak" ->
+                        if (maxCpuFreqGHz > 0f) {
+                            "%.0f%% | %.1f GHz".format(cpuLoadPct, maxCpuFreqGHz)
+                        } else {
+                            "%.0f%%".format(cpuLoadPct)
+                        }
+
+                    else -> cpuClusters.joinToString(" · ")
+                }
+            } else {
+                ""
+            }
+
+        val gpuText =
+            if (config.showGpu && hasGpuDevice) {
+                when {
+                    gpuFreqVal != "--" && gpuLoadVal != "--" ->
+                        if (config.isCompact) "$gpuLoadVal · $gpuFreqVal" else "$gpuLoadVal | $gpuFreqVal"
+
+                    gpuLoadVal != "--" -> gpuLoadVal
+                    gpuFreqVal != "--" -> gpuFreqVal
+                    else -> ""
+                }
+            } else {
+                ""
+            }
+
+        return OverlayTelemetry(
             fps = fpsVal,
+            rawFps = rawFpsNum,
+            cpuText = cpuText,
             cpuClusters = cpuClusters,
             cpuClusterLabels = cpuClusterLabels,
             cpuClusterList = cpuClusterList,
             cpuCoreList = cpuCoreList,
+            cpuStyle = config.cpuStyle,
             cpuLoadPct = cpuLoadPct,
             maxCpuFreqGHz = maxCpuFreqGHz,
-            gpuFreq = gpuFreqVal,
-            gpuLoad = gpuLoadVal,
-            cpuTemp = cpuTempVal,
-            batTemp = batTempVal,
-            ram = ramVal,
-            rawFps = rawFpsNum,
+            gpuText = gpuText,
+            ramText = if (config.showRam && ramVal != "--") ramVal else "",
+            tempText = if (config.showTemp && cpuTempVal != "--") cpuTempVal else "",
+            batText = if (config.showBattery && batTempVal != "--") batTempVal else "",
             rawCpuTemp = rawCpuTempNum,
             rawBatTemp = rawBatTempNum,
-            hasGpu = hasGpuDevice,
         )
     }
 
     override fun onDestroy() {
         isRunning = false
+        stopPolling()
+        runCatching { unregisterReceiver(displayReceiver) }
+        overlayView?.let {
+            it.disposeComposition()
+            runCatching { wm.removeViewImmediate(it) }
+        }
+        overlayView = null
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-        pollingJob?.cancel()
-        overlayView?.let { wm.removeView(it) }
+        serviceScope.cancel()
         super.onDestroy()
     }
 
