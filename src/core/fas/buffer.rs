@@ -195,6 +195,32 @@ impl FrameBuffer {
         count
     }
 
+    /// Copy newest real presented frametimes covering up to `window_secs` of wall time
+    /// (at least `min_frames` when available) so HUD stats respond rapidly across any FPS.
+    pub fn copy_recent_real_frametimes_within(
+        &self,
+        window_secs: f64,
+        min_frames: usize,
+        out: &mut [f64],
+    ) -> usize {
+        let limit = out.len().min(self.real_frametimes.len());
+        let mut count = 0;
+        let mut accum = 0.0;
+        for dt in self.real_frametimes.iter().take(limit) {
+            let secs = dt.as_secs_f64();
+            if secs <= 0.0 {
+                continue;
+            }
+            out[count] = secs;
+            count += 1;
+            accum += secs;
+            if count >= min_frames && accum >= window_secs {
+                break;
+            }
+        }
+        count
+    }
+
     /// Update target FPS configuration without discarding real frame telemetry.
     pub fn set_target_fps_config(&mut self, mut config: TargetFps) {
         if let TargetFps::Array(ref mut arr) = config {

@@ -270,7 +270,16 @@ where
 {
     tracing::debug!(target: "auriya::ipc", "Starting StreamStats (interval: {interval_ms}ms)");
     w.write_all(b"STREAM_START\n").await?;
+
+    // Dedicated per-stream telemetry hub so CPU/GPU/thermal/FPS all sample fresh
+    // at the client's exact interval without disturbing the daemon tick baseline.
+    let layout = crate::platform::cpu::ceiling::CoreLayout::detect();
+    let mut telemetry_hub = crate::core::telemetry::TelemetryHub::new(&layout);
+    let _ = telemetry_hub.snapshot(&layout);
+    let mut sysfs_fps = crate::core::fps::SysfsFpsReader::new();
+
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(interval_ms));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     ticker.tick().await;
     let mut line = String::new();
     let mut frame_count: u64 = 0;
@@ -296,7 +305,10 @@ where
                 }
             }
             _ = ticker.tick() => {
-                let json = ctx.build_stats_json().await;
+                let live = telemetry_hub.snapshot(&layout);
+                let json = ctx
+                    .build_stats_json_live(interval_ms, Some(&live), Some(&mut sysfs_fps))
+                    .await;
                 frame_count = frame_count.wrapping_add(1);
                 tracing::trace!(target: "auriya::ipc", "StreamStats frame #{frame_count} ({} bytes)", json.len());
                 if w.write_all(json.as_bytes()).await.is_err() || w.flush().await.is_err() {

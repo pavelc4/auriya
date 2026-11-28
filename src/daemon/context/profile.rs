@@ -55,22 +55,22 @@ impl DaemonContext {
         60
     }
 
-    /// Retrieve FPS window stats from FAS controller.
+    /// Drain pending eBPF frames and compute windowed FPS stats from FAS controller.
+    pub async fn get_fps_stats_windowed(&self, window_ms: u64) -> Option<FpsStats> {
+        let fas = self.fas_controller.as_ref()?;
+        let mut guard = match fas.try_lock() {
+            Ok(g) => g,
+            Err(_) => tokio::time::timeout(std::time::Duration::from_millis(50), fas.lock())
+                .await
+                .ok()?,
+        };
+        guard.drain_ebpf_only();
+        Some(guard.fps_stats_windowed(window_ms))
+    }
+
+    /// Retrieve FPS window stats from FAS controller using default 500 ms window.
     pub async fn get_fps_stats(&self) -> Option<FpsStats> {
-        match &self.fas_controller {
-            Some(fas) => match fas.try_lock() {
-                Ok(guard) => Some(guard.fps_stats()),
-                Err(_) => {
-                    match tokio::time::timeout(std::time::Duration::from_millis(50), fas.lock())
-                        .await
-                    {
-                        Ok(guard) => Some(guard.fps_stats()),
-                        Err(_) => None,
-                    }
-                }
-            },
-            None => None,
-        }
+        self.get_fps_stats_windowed(500).await
     }
 
     /// Get current measured and target FPS formatted response.

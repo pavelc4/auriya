@@ -14,7 +14,7 @@ pub const FPS_SYSFS_PATHS: &[&str] = &[
     "/sys/class/misc/mali0/device/fps",
 ];
 
-pub const SYSFS_POLL_INTERVAL: Duration = Duration::from_millis(250);
+pub const SYSFS_POLL_INTERVAL: Duration = Duration::from_millis(150);
 
 pub struct SysfsFpsReader {
     pub path: Option<String>,
@@ -64,30 +64,40 @@ impl SysfsFpsReader {
         }
         match self.cached.is_some() && now.duration_since(self.last_poll) < SYSFS_POLL_INTERVAL {
             true => self.cached,
-            false => {
-                self.last_poll = now;
-                let path = self.path.as_ref()?;
-                let content = fs::read_to_string(path).ok()?;
-                let fps = match parse_sysfs_fps(&content) {
-                    Some(f) => f,
-                    None => self.cached?.fps,
-                };
-
-                let max_hz = crate::platform::binder::get_active_display_refresh_rate();
-                let clamped = match max_hz {
-                    hz if hz > 0.0 && (fps - hz).abs() <= 0.75 => hz,
-                    hz if hz > 0.0 => fps.min(hz),
-                    _ => fps,
-                };
-
-                let reading = FpsReading {
-                    fps: clamped,
-                    source: FpsSource::Sysfs,
-                };
-                self.cached = Some(reading);
-                Some(reading)
-            }
+            false => self.read_fresh_at(now),
         }
+    }
+
+    /// Read directly from the sysfs FPS node without returning a cached sample.
+    pub fn read_fresh(&mut self) -> Option<FpsReading> {
+        if self.path.is_none() {
+            self.path = Self::detect_sysfs();
+        }
+        self.read_fresh_at(Instant::now())
+    }
+
+    fn read_fresh_at(&mut self, now: Instant) -> Option<FpsReading> {
+        self.last_poll = now;
+        let path = self.path.as_ref()?;
+        let content = fs::read_to_string(path).ok()?;
+        let fps = match parse_sysfs_fps(&content) {
+            Some(f) => f,
+            None => self.cached?.fps,
+        };
+
+        let max_hz = crate::platform::binder::get_active_display_refresh_rate();
+        let clamped = match max_hz {
+            hz if hz > 0.0 && (fps - hz).abs() <= 0.75 => hz,
+            hz if hz > 0.0 => fps.min(hz),
+            _ => fps,
+        };
+
+        let reading = FpsReading {
+            fps: clamped,
+            source: FpsSource::Sysfs,
+        };
+        self.cached = Some(reading);
+        Some(reading)
     }
 
     pub fn clear(&mut self) {

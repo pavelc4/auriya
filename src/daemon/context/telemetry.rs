@@ -48,8 +48,15 @@ impl DaemonContext {
         )
     }
 
-    /// Build full stats snapshot serialized as JSON.
-    pub async fn build_stats_json(&self) -> String {
+    /// Build full stats snapshot serialized as JSON with a responsive FPS window
+    /// and optional freshly sampled hardware telemetry (CPU, GPU, thermal) so
+    /// every metric updates at the caller's chosen stream interval.
+    pub async fn build_stats_json_live(
+        &self,
+        window_ms: u64,
+        live_telemetry: Option<&crate::core::telemetry::TelemetrySnapshot>,
+        sysfs_fps: Option<&mut crate::core::fps::SysfsFpsReader>,
+    ) -> String {
         let is_monitored = self
             .current_state
             .read()
@@ -57,7 +64,10 @@ impl DaemonContext {
             .map(|s| s.pkg.is_some())
             .unwrap_or(false);
         let ebpf_fps = match is_monitored {
-            true => self.get_fps_stats().await.filter(|f| f.frames > 0),
+            true => self
+                .get_fps_stats_windowed(window_ms)
+                .await
+                .filter(|f| f.frames > 0),
             false => None,
         };
         let bat = crate::core::telemetry::battery::snapshot();
@@ -78,11 +88,15 @@ impl DaemonContext {
                     Some(f)
                 }
                 (None, _) => {
-                    let fallback_val = st.and_then(|s| s.fps).or_else(|| {
-                        crate::core::fps::SysfsFpsReader::new()
-                            .read()
-                            .map(|r| r.fps)
-                    });
+                    // Prefer a fresh hardware sysfs reading over cached daemon tick state
+                    // so fast HUD intervals (e.g. 200ms) never stall on 1-2s idle ticks.
+                    let sysfs_val = match sysfs_fps {
+                        Some(reader) => reader.read_fresh().map(|r| r.fps),
+                        None => crate::core::fps::SysfsFpsReader::new()
+                            .read_fresh()
+                            .map(|r| r.fps),
+                    };
+                    let fallback_val = sysfs_val.or_else(|| st.and_then(|s| s.fps));
                     match fallback_val {
                         Some(val) => {
                             let clamped = match display_hz {
@@ -104,6 +118,22 @@ impl DaemonContext {
                 }
             };
 
+            let cpu_ref = live_telemetry
+                .and_then(|t| t.cpu.as_ref())
+                .or_else(|| st.and_then(|s| s.cpu_telemetry.as_ref()));
+            let mut gpu_owned = live_telemetry.and_then(|t| t.gpu.clone());
+            if let Some(ref mut g) = gpu_owned
+                && g.mem_mb.is_none()
+            {
+                g.mem_mb = st.and_then(|s| s.gpu_telemetry.as_ref()?.mem_mb);
+            }
+            let gpu_ref = gpu_owned
+                .as_ref()
+                .or_else(|| st.and_then(|s| s.gpu_telemetry.as_ref()));
+            let thermal_ref = live_telemetry
+                .and_then(|t| t.thermal.as_ref())
+                .or_else(|| st.and_then(|s| s.thermal_telemetry.as_ref()));
+
             tracing::debug!(
                 target: "auriya::telemetry",
                 "StatsSnapshot: pkg={:?} profile={:?} fps={:?} is_monitored={}",
@@ -115,9 +145,9 @@ impl DaemonContext {
 
             StatsSnapshot::build(
                 fps,
-                st.and_then(|s| s.cpu_telemetry.as_ref()),
-                st.and_then(|s| s.gpu_telemetry.as_ref()),
-                st.and_then(|s| s.thermal_telemetry.as_ref()),
+                cpu_ref,
+                gpu_ref,
+                thermal_ref,
                 bat,
                 st.and_then(|s| s.pkg.as_deref()),
                 st.map(|s| s.profile).unwrap_or_default(),
@@ -131,6 +161,16 @@ impl DaemonContext {
         serde_json::to_string(&response)
             .map(|json| format!("{json}\n"))
             .unwrap_or_else(|e| format!("ERR JSON {e:?}\n"))
+    }
+
+    /// Build full stats snapshot serialized as JSON with a responsive FPS window.
+    pub async fn build_stats_json_with_window(&self, window_ms: u64) -> String {
+        self.build_stats_json_live(window_ms, None, None).await
+    }
+
+    /// Build full stats snapshot serialized as JSON using the default 500 ms window.
+    pub async fn build_stats_json(&self) -> String {
+        self.build_stats_json_live(500, None, None).await
     }
 }
 

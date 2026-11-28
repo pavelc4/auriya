@@ -41,7 +41,7 @@ impl FpsMeter {
             frametimes: VecDeque::with_capacity(SHORT_WINDOW),
             sysfs,
             last_ebpf_frame: Instant::now(),
-            ebpf_timeout: Duration::from_millis(1500),
+            ebpf_timeout: Duration::from_millis(750),
         }
     }
 
@@ -110,7 +110,7 @@ impl FpsMeter {
             self.last_sf_fps = Some((fps, Instant::now()));
         }
         let (fps, at) = self.last_sf_fps?;
-        if at.elapsed() <= Duration::from_secs(2) {
+        if at.elapsed() <= Duration::from_secs(1) {
             Some(fps)
         } else {
             None

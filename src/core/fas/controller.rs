@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 const WAITING_DELAY: Duration = Duration::from_secs(3);
 const FRAME_TIMEOUT: Duration = Duration::from_millis(100);
 const UTIL_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+const FPS_STALE_TIMEOUT: Duration = Duration::from_millis(750);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FasState {
@@ -37,6 +38,8 @@ pub struct FasController {
     target_fps_offset: f64,
     kp: f64,
     tuning: FasTuning,
+    last_ebpf_at: Option<Instant>,
+    latest_fallback: Option<(f64, Instant)>,
 }
 
 impl FasController {
@@ -80,6 +83,8 @@ impl FasController {
             target_fps_offset: 0.0,
             kp: KP_DEFAULT,
             tuning,
+            last_ebpf_at: None,
+            latest_fallback: None,
         }
     }
 
@@ -89,6 +94,8 @@ impl FasController {
         self.last_attached_pkg.clear();
         self.buffer.clear();
         self.bottleneck.reset();
+        self.last_ebpf_at = None;
+        self.latest_fallback = None;
         self.transition_not_working();
     }
 
@@ -133,31 +140,72 @@ impl FasController {
         self.buffer.target_fps.unwrap_or(60)
     }
 
-    /// Windowed FPS stats (avg/peak/1%-low/jank) for IPC telemetry APIs,
-    /// computed from the most recent 1-second window of real presented frames.
-    /// Uses stack-allocated buffer for strict zero-heap allocation hot-path execution.
-    pub fn fps_stats(&self) -> crate::core::stats::FpsStats {
-        if self.buffer.time_since_last_frame() >= Duration::from_millis(1500) {
-            return crate::core::stats::FpsStats::empty();
+    /// Drain pending eBPF frame intervals immediately without advancing the FAS
+    /// governor so IPC telemetry streams always see the newest presented frames.
+    pub fn drain_ebpf_only(&mut self) -> usize {
+        let count = self.source.drain_into_buffer(&mut self.buffer);
+        if count > 0 {
+            self.last_ebpf_at = Some(Instant::now());
+            self.latest_fallback = None;
         }
-        let target = self.buffer.target_fps.unwrap_or(0);
-        let window_size = if target > 0 {
-            ((target * 2) as usize).clamp(60, 240)
-        } else {
-            120
-        };
-        let mut buf = [0.0f64; 240];
-        let count = self
-            .buffer
-            .copy_recent_real_frametimes_secs(&mut buf[..window_size]);
-        if count == 0 {
-            return crate::core::stats::FpsStats::empty();
-        }
+        count
+    }
+
+    /// Windowed FPS stats (avg/peak/1%-low/jank) for IPC telemetry APIs using a
+    /// time-bounded window (clamped to 250..=1000 ms) so HUD readings track real
+    /// FPS changes immediately across 15-144 FPS.
+    pub fn fps_stats_windowed(&self, window_ms: u64) -> crate::core::stats::FpsStats {
         let display_hz = match crate::platform::binder::get_active_display_refresh_rate() {
             hz if hz > 0.0 => Some(hz),
             _ => None,
         };
-        crate::core::stats::fps_stats_compute_in_place(&mut buf[..count], target, display_hz)
+
+        let ebpf_fresh = self
+            .last_ebpf_at
+            .is_some_and(|t| t.elapsed() < FPS_STALE_TIMEOUT);
+
+        if ebpf_fresh {
+            let target = self.buffer.target_fps.unwrap_or(0);
+            let window_secs = (window_ms.clamp(250, 1000) as f64) / 1000.0;
+            let mut buf = [0.0f64; 180];
+            let count = self
+                .buffer
+                .copy_recent_real_frametimes_within(window_secs, 4, &mut buf);
+            if count == 0 {
+                return crate::core::stats::FpsStats::empty();
+            }
+            return crate::core::stats::fps_stats_compute_in_place(
+                &mut buf[..count],
+                target,
+                display_hz,
+            );
+        }
+
+        if let Some((fps, at)) = self.latest_fallback
+            && at.elapsed() < FPS_STALE_TIMEOUT
+        {
+            let clamped = match display_hz {
+                Some(hz) => fps.min(hz),
+                None => fps,
+            };
+            let rounded = (clamped * 10.0).round() / 10.0;
+            return crate::core::stats::FpsStats {
+                avg: rounded,
+                peak: rounded,
+                low_1pct: rounded,
+                low_01pct: rounded,
+                std_dev_ms: 0.0,
+                jank: 0,
+                frames: 1,
+            };
+        }
+
+        crate::core::stats::FpsStats::empty()
+    }
+
+    /// Windowed FPS stats (default 500 ms window) for IPC telemetry APIs.
+    pub fn fps_stats(&self) -> crate::core::stats::FpsStats {
+        self.fps_stats_windowed(500)
     }
 
     /// Drain per-frame timestamps from the frame stream into the buffer
@@ -165,8 +213,13 @@ impl FasController {
     /// when eBPF uprobes yield zero frames (e.g. Vulkan or non-hooked direct surface rendering).
     pub fn drain_frames_with_fallback(&mut self, fallback_fps: Option<f64>) {
         let count = self.source.drain_into_buffer(&mut self.buffer);
+        if count > 0 {
+            self.last_ebpf_at = Some(Instant::now());
+            self.latest_fallback = None;
+        }
         match (count, fallback_fps) {
             (0, Some(fps)) if (0.1..=500.0).contains(&fps) => {
+                self.latest_fallback = Some((fps, Instant::now()));
                 let dt = Duration::from_secs_f64(1.0 / fps);
                 self.buffer.push(dt);
             }

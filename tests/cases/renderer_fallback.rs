@@ -71,3 +71,59 @@ fn test_fps_meter_ebpf_to_sysfs_seamless_fallback() {
     // Must execute cleanly without unwrap panic
     let _ = fallback;
 }
+
+#[test]
+fn test_drain_ebpf_only_and_windowed_fps_reacts_immediately_to_drop() {
+    let (tx, rx) = tokio::sync::broadcast::channel(512);
+    let settings = Settings::default();
+    let tuning = FasTuning::for_mode(&settings, ProfileMode::Performance);
+    let mut fas = FasController::new(rx, TargetFps::Single(120), tuning);
+
+    // Warm up with 200 frames at 120 FPS (~8.33ms each = ~1.67s)
+    for _ in 0..200 {
+        let _ = tx.send(Duration::from_micros(8_333));
+    }
+    assert_eq!(fas.drain_ebpf_only(), 200);
+    let initial = fas.fps_stats_windowed(250);
+    assert!(
+        initial.avg >= 118.0,
+        "expected ~120 FPS initially, got {}",
+        initial.avg
+    );
+
+    // Sudden drop to 30 FPS for ~300ms (9 frames at 33.33ms each).
+    // With a time-bounded 250ms window, avg must drop immediately instead of
+    // lagging behind 200 old 120 FPS frames.
+    for _ in 0..9 {
+        let _ = tx.send(Duration::from_micros(33_333));
+    }
+    assert_eq!(fas.drain_ebpf_only(), 9);
+    let dropped = fas.fps_stats_windowed(250);
+    assert!(
+        dropped.avg <= 35.0,
+        "expected responsive drop to ~30 FPS within 250ms window, got {}",
+        dropped.avg
+    );
+}
+
+#[test]
+fn test_fallback_fps_reports_latest_sample_without_multi_tick_lag() {
+    let (_tx, rx) = tokio::sync::broadcast::channel(16);
+    let settings = Settings::default();
+    let tuning = FasTuning::for_mode(&settings, ProfileMode::Balance);
+    let mut fas = FasController::new(rx, TargetFps::Single(60), tuning);
+
+    for _ in 0..40 {
+        fas.drain_frames_with_fallback(Some(60.0));
+    }
+    assert!((fas.fps_stats().avg - 60.0).abs() <= 0.5);
+
+    // Next fallback reading jumps immediately to 120 FPS: HUD must reflect 120 right away.
+    fas.drain_frames_with_fallback(Some(120.0));
+    let latest = fas.fps_stats_windowed(200);
+    assert!(
+        (latest.avg - 120.0).abs() <= 0.5,
+        "fallback FPS must reflect latest reading immediately, got {}",
+        latest.avg
+    );
+}
