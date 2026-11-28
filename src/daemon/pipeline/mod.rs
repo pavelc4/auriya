@@ -26,6 +26,6 @@ impl Daemon {
     pub async fn execute_pipeline(&mut self, gamelist: &GameList) -> Result<()> {
         let input = self.ingest();
         let decision = self.decide(&input, gamelist);
-        self.apply(decision, gamelist).await
+        self.apply(decision, &input, gamelist).await
     }
 }

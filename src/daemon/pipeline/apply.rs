@@ -1,5 +1,5 @@
-use super::PipelineDecision;
 use super::actuator::ActuatorCmd;
+use super::{PipelineDecision, PipelineInput};
 use crate::core::config::gamelist::GameList;
 use crate::core::profile::{self, ProfileMode};
 use crate::daemon::engine::{Daemon, bump_log, should_log_change};
@@ -12,10 +12,12 @@ impl Daemon {
     pub async fn apply(
         &mut self,
         decision: PipelineDecision<'_>,
+        input: &PipelineInput,
         gamelist: &GameList,
     ) -> Result<()> {
+        let primary_pid = input.package_pids.first().copied().or(input.focused_pid);
         match decision {
-            PipelineDecision::Powersave => self.apply_powersave_state().await,
+            PipelineDecision::Powersave => self.apply_powersave_state(input, primary_pid).await,
             PipelineDecision::NoForeground => self.handle_no_foreground().await,
             PipelineDecision::NonWhitelisted {
                 pkg,
@@ -26,14 +28,20 @@ impl Daemon {
             PipelineDecision::SameAppFas { pkg, pids } => {
                 self.run_fas_pipeline(pkg, pids, gamelist).await
             }
-            PipelineDecision::SameAppMonitor { pkg } => self.monitor_app_frames(pkg).await,
+            PipelineDecision::SameAppMonitor { pkg } => {
+                self.monitor_app_frames(pkg, primary_pid).await
+            }
             PipelineDecision::EnterGame { pkg, pid, pids } => {
                 self.apply_enter_game(pkg, pid, pids, gamelist).await
             }
         }
     }
 
-    async fn apply_powersave_state(&mut self) -> Result<()> {
+    async fn apply_powersave_state(
+        &mut self,
+        input: &PipelineInput,
+        primary_pid: Option<i32>,
+    ) -> Result<()> {
         let (screen_awake, battery_saver) = self.status_cache.power_state();
         let target = ProfileMode::Powersave;
         let entering_powersave = self.last.profile_mode != Some(target);
@@ -56,7 +64,16 @@ impl Daemon {
         }
         self.last_fps_config = None;
         self.fps_meter.clear();
-        self.set_pid(None);
+        // Drop the active pidfd watcher while suspended, but keep last.pkg and last.pid
+        // synchronized with the observed foreground process so `get-pid` never reports
+        // `PKG=<app> PID=None` for a live process.
+        self.pid_tracker = None;
+        if let Some(pkg) = input.foreground_pkg.as_deref() {
+            self.set_last_pkg(pkg);
+            if primary_pid.is_some() {
+                self.last.pid = primary_pid;
+            }
+        }
         self.clear_game_binder_sessions();
         if entering_powersave {
             self.sync_dnd(DndMode::All);
@@ -81,6 +98,18 @@ impl Daemon {
         self.last.screen_awake = Some(screen_awake);
         self.last.battery_saver = Some(battery_saver);
         Ok(())
+    }
+
+    /// Update `self.last.pkg` in place, reusing the existing heap allocation when possible.
+    fn set_last_pkg(&mut self, pkg: &str) {
+        match self.last.pkg.as_mut() {
+            Some(existing) if existing == pkg => {}
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(pkg);
+            }
+            None => self.last.pkg = Some(pkg.to_owned()),
+        }
     }
 
     fn apply_default_profile(&mut self, reason: &str) {
@@ -165,6 +194,7 @@ impl Daemon {
                     self.applied_refresh_rate = None;
                 }
             }
+            self.last.pkg = None;
             self.set_pid(None);
         }
         Ok(())
@@ -235,12 +265,11 @@ impl Daemon {
         }
         self.last_fps_config = None;
         self.set_pid(primary_pid);
-
-        self.last.pkg = Some(pkg.to_string());
+        self.set_last_pkg(pkg);
         Ok(())
     }
 
-    async fn monitor_app_frames(&mut self, _pkg: &str) -> Result<()> {
+    async fn monitor_app_frames(&mut self, _pkg: &str, focused_pid: Option<i32>) -> Result<()> {
         // Non-whitelisted apps stay on the user's configured default profile;
         // never run FAS CPU/GPU boost or setpriority(-20) on regular UI apps.
         let waking_from_powersave = self.last.profile_mode == Some(ProfileMode::Powersave);
@@ -252,6 +281,9 @@ impl Daemon {
             }
             self.actuator
                 .send(ActuatorCmd::SetPowerMode(PowerMode::DeviceIdle, false));
+        }
+        if focused_pid.is_some() && (self.last.pid != focused_pid || self.pid_tracker.is_none()) {
+            self.set_pid(focused_pid);
         }
 
         let fallback_fps = self.fps_meter.read().map(|r| r.fps);
@@ -343,11 +375,11 @@ impl Daemon {
             };
             let app_name = pkg.rsplit('.').next().unwrap_or(pkg);
             let msg = format!("Auriya: Applied {} Profile ({})", mode_str, app_name);
-            self.actuator.send(ActuatorCmd::ShowToast(msg.clone()));
             self.enqueue_broadcast(
                 "dev.auriya.app.ACTION_GAME_ENTER",
                 &[("pkg", pkg), ("mode", mode_str), ("message", &msg)],
             );
+            self.actuator.send(ActuatorCmd::ShowToast(msg));
 
             let game_mode = match target_mode {
                 ProfileMode::Performance | ProfileMode::Fast => GameMode::Performance,
@@ -355,34 +387,40 @@ impl Daemon {
                 ProfileMode::Balance => GameMode::Standard,
             };
             self.actuator.send(ActuatorCmd::SetGameMode {
-                pkg: pkg.to_string(),
+                pkg: pkg.to_owned(),
                 mode: game_mode,
             });
-            self.last_game_mode_pkg = Some(pkg.to_string());
+            match self.last_game_mode_pkg.as_mut() {
+                Some(existing) => {
+                    existing.clear();
+                    existing.push_str(pkg);
+                }
+                None => self.last_game_mode_pkg = Some(pkg.to_owned()),
+            }
         }
 
         if self.last.profile_mode != Some(target_mode) {
-            let default_gov = self
-                .balance_governor
-                .read()
-                .ok()
-                .map(|s| s.clone())
-                .unwrap_or_else(|| "schedutil".to_string());
-            let governor = game_cfg
-                .filter(|c| !c.cpu_governor.is_empty())
-                .map(|c| c.cpu_governor.clone())
-                .unwrap_or(default_gov);
-            let gov_for_task = governor.clone();
-            let res = tokio::task::spawn_blocking(move || match target_mode {
-                ProfileMode::Performance | ProfileMode::Fast => {
-                    profile::apply_performance_with_config(&gov_for_task, enable_dnd, primary_pid)
-                }
-                ProfileMode::Balance => profile::apply_balance(&gov_for_task),
-                ProfileMode::Powersave => profile::apply_powersave(),
+            let governor = match game_cfg.filter(|c| !c.cpu_governor.is_empty()) {
+                Some(c) => c.cpu_governor.to_owned(),
+                None => self
+                    .balance_governor
+                    .read()
+                    .ok()
+                    .map(|s| s.as_str().to_owned())
+                    .unwrap_or_else(|| "schedutil".to_owned()),
+            };
+            let (governor, res) = tokio::task::spawn_blocking(move || {
+                let res = match target_mode {
+                    ProfileMode::Performance | ProfileMode::Fast => {
+                        profile::apply_performance_with_config(&governor, enable_dnd, primary_pid)
+                    }
+                    ProfileMode::Balance => profile::apply_balance(&governor),
+                    ProfileMode::Powersave => profile::apply_powersave(),
+                };
+                (governor, res)
             })
             .await
-            .map_err(|e| anyhow::anyhow!("profile worker panicked: {e}"))
-            .and_then(|inner| inner);
+            .map_err(|e| anyhow::anyhow!("profile worker panicked: {e}"))?;
 
             if let Err(e) = res {
                 error!(target: "auriya::profile", ?e, "Failed to apply {:?}", target_mode);
@@ -456,7 +494,7 @@ impl Daemon {
         }
         self.sync_rotation(freeze_rotation);
 
-        self.last.pkg = Some(pkg.to_string());
+        self.set_last_pkg(pkg);
         self.set_pid(primary_pid);
         Ok(())
     }

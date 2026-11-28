@@ -13,6 +13,10 @@ impl Daemon {
         pids: &[i32],
         gamelist: &GameList,
     ) -> Result<()> {
+        let primary_pid = pids.first().copied();
+        if primary_pid.is_some() && (self.last.pid != primary_pid || self.pid_tracker.is_none()) {
+            self.set_pid(primary_pid);
+        }
         let Some(fas_arc) = self.fas_controller.as_ref().map(Arc::clone) else {
             return Ok(());
         };
