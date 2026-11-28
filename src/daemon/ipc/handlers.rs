@@ -163,17 +163,26 @@ fn handle_restart() -> Result<bool> {
 
 async fn handle_list_packages() -> String {
     use std::time::Duration;
-    use tokio::process::Command as TokioCommand;
-    debug!(target: "auriya::ipc", "Executing ListPackages...");
-    let cmd = TokioCommand::new("pm").arg("list").arg("packages").output();
-    match tokio::time::timeout(Duration::from_secs(4), cmd).await {
-        Ok(Ok(output)) => {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            debug!(target: "auriya::ipc", "ListPackages success, len: {}", stdout.len());
-            format!("{stdout}\n")
+    debug!(target: "auriya::ipc", "Executing ListPackages via Binder/packages.list...");
+    let task = tokio::task::spawn_blocking(list_installed_packages_blocking);
+    match tokio::time::timeout(Duration::from_secs(4), task).await {
+        Ok(Ok(Ok(pkgs))) => {
+            let mut out = String::with_capacity(pkgs.len() * 32);
+            for pkg in pkgs {
+                out.push_str("package:");
+                out.push_str(&pkg);
+                out.push('\n');
+            }
+            out.push('\n');
+            debug!(target: "auriya::ipc", "ListPackages success, len: {}", out.len());
+            out
+        }
+        Ok(Ok(Err(e))) => {
+            error!(target: "auriya::ipc", "ListPackages failed: {e:?}");
+            format!("ERR LIST_PACKAGES {e:?}\n")
         }
         Ok(Err(e)) => {
-            error!(target: "auriya::ipc", "ListPackages failed: {e:?}");
+            error!(target: "auriya::ipc", "ListPackages worker panicked: {e:?}");
             format!("ERR LIST_PACKAGES {e:?}\n")
         }
         Err(_) => {
@@ -181,6 +190,72 @@ async fn handle_list_packages() -> String {
             "ERR LIST_PACKAGES TIMEOUT\n".to_string()
         }
     }
+}
+
+fn list_installed_packages_blocking() -> Result<Vec<String>> {
+    #[cfg(target_os = "android")]
+    if let Ok(pkgs) = query_packages_via_binder()
+        && !pkgs.is_empty()
+    {
+        return Ok(pkgs);
+    }
+
+    let raw = std::fs::read_to_string("/data/system/packages.list")
+        .map_err(|e| anyhow::anyhow!("failed to read /data/system/packages.list: {e}"))?;
+    let pkgs = parse_packages_list(&raw);
+    if pkgs.is_empty() {
+        anyhow::bail!("no packages found in /data/system/packages.list");
+    }
+    Ok(pkgs)
+}
+
+#[cfg(target_os = "android")]
+fn query_packages_via_binder() -> Result<Vec<String>> {
+    if !crate::platform::binder::ensure_initialized() {
+        anyhow::bail!("Binder ProcessState not initialized");
+    }
+    let svc = rsbinder::hub::check_service("package")
+        .ok_or_else(|| anyhow::anyhow!("package service not found"))?;
+    let proxy = svc
+        .as_proxy()
+        .ok_or_else(|| anyhow::anyhow!("package service is not a proxy"))?;
+
+    // IPackageManager.getAllPackages() -> List<String> (transaction 19 on Android 14-17)
+    let data = proxy.prepare_transact(true)?;
+    let mut rep = proxy
+        .submit_transact(19, &data, 0)?
+        .ok_or_else(|| anyhow::anyhow!("getAllPackages returned no reply"))?;
+    let ex = rep.read_i32()?;
+    if ex != 0 {
+        anyhow::bail!("getAllPackages returned exception code: {ex}");
+    }
+    let count = rep.read_i32()?;
+    if count <= 0 || count > 20_000 {
+        anyhow::bail!("getAllPackages returned implausible count: {count}");
+    }
+    let mut pkgs = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        if let Ok(Some(name)) = rep.read::<Option<String>>()
+            && !name.is_empty()
+        {
+            pkgs.push(name);
+        }
+    }
+    Ok(pkgs)
+}
+
+/// Parse package names from Android `/data/system/packages.list` lines.
+pub fn parse_packages_list(content: &str) -> Vec<String> {
+    let mut pkgs = Vec::new();
+    for line in content.lines() {
+        if let Some(pkg) = line.split_whitespace().next()
+            && !pkg.is_empty()
+            && pkg.contains('.')
+        {
+            pkgs.push(pkg.to_string());
+        }
+    }
+    pkgs
 }
 
 async fn handle_stream_stats<R, W>(
