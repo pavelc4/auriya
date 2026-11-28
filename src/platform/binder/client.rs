@@ -182,7 +182,7 @@ impl BinderClient {
                 return Ok(None);
             }
 
-            tracing::debug!(
+            tracing::trace!(
                 target: "auriya::binder",
                 "Binder detected foreground: pkg={pkg} floating={is_floating}"
             );

@@ -81,7 +81,7 @@ impl ProcessObserver {
                 let mut last_pid: Option<i32> = None;
 
                 loop {
-                    tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+                    tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
 
                     if let Ok(Some((pkg, pid_opt))) = tokio::task::spawn_blocking(
                         crate::platform::common::procfs::query_current_foreground,

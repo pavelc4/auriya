@@ -1,17 +1,24 @@
 use crate::core::profile::ProfileMode;
 use crate::daemon::model::state::LastState;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 use tracing::{debug, error};
 
 pub const STATUS_FILE: &str = crate::core::status::STATUS_FILE;
 
+static LAST_WRITTEN_PROFILE: AtomicU8 = AtomicU8::new(0);
+
 pub fn update_current_profile_file(mode: ProfileMode) {
-    let val = match mode {
-        ProfileMode::Performance => "1",
-        ProfileMode::Balance => "2",
-        ProfileMode::Powersave => "3",
-        ProfileMode::Fast => "4",
+    let (code, val) = match mode {
+        ProfileMode::Performance => (1u8, "1"),
+        ProfileMode::Balance => (2u8, "2"),
+        ProfileMode::Powersave => (3u8, "3"),
+        ProfileMode::Fast => (4u8, "4"),
     };
+
+    if LAST_WRITTEN_PROFILE.load(Ordering::Relaxed) == code {
+        return;
+    }
 
     let config_path = crate::core::config::CONFIG_DIR;
     let profile_file = format!("{}/current_profile", config_path);
@@ -21,6 +28,7 @@ pub fn update_current_profile_file(mode: ProfileMode) {
     if let Err(e) = std::fs::write(&profile_file, val) {
         error!(target: "auriya::daemon", "Failed to update current_profile: {}", e);
     } else {
+        LAST_WRITTEN_PROFILE.store(code, Ordering::Relaxed);
         debug!(target: "auriya::daemon", "Updated current_profile to {} ({})", val, mode);
     }
 }
