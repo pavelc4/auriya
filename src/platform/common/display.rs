@@ -1,14 +1,8 @@
-// The daemon used to drive `min_refresh_rate` / `peak_refresh_rate`
-// directly via `settings put`, but those writes are now delegated to
-// the Android companion through `auriya_cmd` (see `core::cmd_writer`).
-// Only the dumpsys-based mode enumeration is left in this module — the
-// daemon still needs it to validate user-requested rates against
-// `appsSupportedModes` before forwarding them.
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use tokio::process::Command;
+use std::path::Path;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DisplayMode {
     pub id: u32,
     pub width: u32,
@@ -16,10 +10,14 @@ pub struct DisplayMode {
     pub fps: f32,
 }
 
-/// Query supported display modes.
-/// Prioritizes Native Binder RPC (`IDisplayManager.getDisplayInfo(0)`) for zero subshell overhead,
-/// with fallback to `dumpsys display` on legacy or unsupported environments.
+/// Query supported display modes via Native Binder (`IDisplayManager` / `SurfaceFlingerAIDL`),
+/// falling back to kernel DRM sysfs mode lists without spawning `dumpsys`.
 pub async fn get_app_supported_modes() -> Result<Vec<DisplayMode>> {
+    let modes = tokio::task::spawn_blocking(query_supported_modes_blocking).await??;
+    Ok(modes)
+}
+
+fn query_supported_modes_blocking() -> Result<Vec<DisplayMode>> {
     #[cfg(target_os = "android")]
     {
         if let Ok(Some(modes)) = crate::platform::binder::query_binder_display_modes(0)
@@ -29,125 +27,112 @@ pub async fn get_app_supported_modes() -> Result<Vec<DisplayMode>> {
         }
     }
 
-    let cmd = Command::new("dumpsys").arg("display").output();
-    let output = tokio::time::timeout(std::time::Duration::from_secs(3), cmd)
-        .await
-        .map_err(|_| anyhow::anyhow!("dumpsys display timed out"))??;
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let drm_modes = read_drm_display_modes_from(Path::new("/sys/class/drm"));
+    if !drm_modes.is_empty() {
+        return Ok(drm_modes);
+    }
 
-    parse_app_supported_modes(&stdout)
+    anyhow::bail!("No supported display modes available from Binder or DRM sysfs")
 }
 
-/// Query the primary display screen resolution as `(width, height)`.
-/// First attempts to retrieve resolution from cached/Binder display modes,
-/// falling back to `wm size`.
+/// Query the primary display screen resolution as `(width, height)` from
+/// Native Binder display modes or kernel DRM sysfs (no `wm size` subshell).
 pub async fn get_screen_resolution() -> Option<(u32, u32)> {
-    if let Ok(modes) = get_app_supported_modes().await
-        && let Some(mode) = modes.iter().max_by_key(|m| m.width * m.height)
-        && mode.width > 0
-        && mode.height > 0
-    {
-        return Some((mode.width, mode.height));
-    }
-
-    let cmd = Command::new("wm").arg("size").output();
-    let output = tokio::time::timeout(std::time::Duration::from_secs(2), cmd)
-        .await
-        .ok()?
-        .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    parse_wm_size(&text)
-}
-
-fn parse_wm_size(input: &str) -> Option<(u32, u32)> {
-    for line in input.lines() {
-        if let Some(rest) = line.split(':').nth(1) {
-            let dims: Vec<&str> = rest.trim().split('x').collect();
-            if dims.len() == 2
-                && let (Ok(w), Ok(h)) = (dims[0].trim().parse(), dims[1].trim().parse())
-            {
-                return Some((w, h));
-            }
-        }
-    }
-    None
-}
-
-fn parse_app_supported_modes(input: &str) -> Result<Vec<DisplayMode>> {
-    // Look for appsSupportedModes first, then fallback to supportedModes on modern Android
-    let start_marker = if input.contains("appsSupportedModes [") {
-        "appsSupportedModes ["
-    } else if input.contains("supportedModes [") {
-        "supportedModes ["
+    let modes = get_app_supported_modes().await.ok()?;
+    let mode = modes.iter().max_by_key(|m| m.width * m.height)?;
+    if mode.width > 0 && mode.height > 0 {
+        Some((mode.width, mode.height))
     } else {
-        "appsSupportedModes ["
+        None
+    }
+}
+
+/// Read display modes from kernel DRM connector `modes` files (e.g. `card0-DSI-1/modes`).
+pub fn read_drm_display_modes_from(drm_dir: &Path) -> Vec<DisplayMode> {
+    let Ok(entries) = std::fs::read_dir(drm_dir) else {
+        return Vec::new();
     };
-    let start_idx = input
-        .find(start_marker)
-        .context("Could not find supported modes in dumpsys output")?
-        + start_marker.len();
-
-    let rest = &input[start_idx..];
-
-    // Find the matching closing bracket
-    let mut depth = 1;
-    let mut end_idx = 0;
-
-    for (i, c) in rest.char_indices() {
-        match c {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            _ => {}
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if !name_str.contains("DSI") && !name_str.contains("eDP") {
+            continue;
         }
-        if depth == 0 {
-            end_idx = i;
-            break;
+        if let Ok(raw) = std::fs::read_to_string(entry.path().join("modes")) {
+            let parsed = parse_drm_modes(&raw);
+            if !parsed.is_empty() {
+                return parsed;
+            }
         }
     }
+    Vec::new()
+}
 
-    if depth != 0 {
-        anyhow::bail!("Could not find end of appsSupportedModes list");
-    }
-
-    let modes_str = &rest[..end_idx];
+/// Parse kernel DRM `modes` entries such as `1080x2400x120vid`, `1080x2400@90`, or `1080x2400`.
+pub fn parse_drm_modes(input: &str) -> Vec<DisplayMode> {
     let mut modes = Vec::new();
+    let mut next_id = 1u32;
 
-    let mut start = 0;
-    let mut in_brace = false;
-    for (i, c) in modes_str.char_indices() {
-        if c == '{' && !in_brace {
-            start = i + 1;
-            in_brace = true;
-        } else if c == '}' && in_brace {
-            let chunk = &modes_str[start..i];
-            in_brace = false;
-
-            let mut id = 0;
-            let mut width = 0;
-            let mut height = 0;
-            let mut fps = 0.0;
-
-            for part in chunk.split(", ") {
-                if let Some((key, val)) = part.split_once('=') {
-                    match key {
-                        "id" => id = val.parse().unwrap_or_default(),
-                        "width" => width = val.parse().unwrap_or_default(),
-                        "height" => height = val.parse().unwrap_or_default(),
-                        "fps" => fps = val.parse().unwrap_or_default(),
-                        _ => {}
-                    }
-                }
-            }
-            if id != 0 {
-                modes.push(DisplayMode {
-                    id,
-                    width,
-                    height,
-                    fps,
-                });
-            }
+    for raw_line in input.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
         }
+
+        let Some((width, height, fps)) = parse_drm_mode_line(line) else {
+            continue;
+        };
+
+        let fps_round = fps.round() as u32;
+        if modes.iter().any(|m: &DisplayMode| {
+            m.width == width && m.height == height && (m.fps.round() as u32) == fps_round
+        }) {
+            continue;
+        }
+
+        modes.push(DisplayMode {
+            id: next_id,
+            width,
+            height,
+            fps,
+        });
+        next_id += 1;
     }
 
-    Ok(modes)
+    modes
+}
+
+fn parse_drm_mode_line(line: &str) -> Option<(u32, u32, f32)> {
+    let (w_str, rest) = line.split_once('x')?;
+    let width: u32 = w_str.parse().ok()?;
+
+    let (h_str, fps_opt) = if let Some((h, r)) = rest.split_once('x') {
+        (h, Some(r))
+    } else if let Some((h, r)) = rest.split_once('@') {
+        (h, Some(r))
+    } else {
+        (rest, None)
+    };
+
+    let h_digits: String = h_str.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let height: u32 = h_digits.parse().ok()?;
+    if width < 320 || height < 320 {
+        return None;
+    }
+
+    let fps = match fps_opt {
+        Some(raw_fps) => {
+            let digits: String = raw_fps
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            digits
+                .parse::<f32>()
+                .ok()
+                .filter(|v| (20.0..=360.0).contains(v))?
+        }
+        None => 60.0,
+    };
+
+    Some((width, height, fps))
 }

@@ -15,6 +15,7 @@ pub struct GpuSnapshot {
     pub vendor: Option<&'static str>,
     pub cur_freq_mhz: Option<u64>,
     pub load_pct: Option<u32>,
+    pub mem_mb: Option<f32>,
 }
 
 #[derive(Default)]
@@ -118,6 +119,7 @@ impl GpuCollector {
             vendor: self.vendor,
             cur_freq_mhz,
             load_pct,
+            mem_mb: None,
         }
     }
 }

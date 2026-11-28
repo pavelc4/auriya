@@ -55,15 +55,37 @@ impl ThermalCollector {
 
     pub fn snapshot(&self) -> ThermalSnapshot {
         #[cfg(target_os = "android")]
-        if let Some(snap) = read_thermal_service() {
-            if snap.cpu_temp_c.is_some() && snap.gpu_temp_c.is_some() {
-                return snap;
+        {
+            if let Some(hal) = crate::platform::binder::cached_thermal_hal_state()
+                .or_else(crate::platform::binder::query_thermal_hal_temperatures)
+            {
+                let cpu = hal.cpu_temp_c.or(hal.skin_temp_c);
+                let gpu = hal.gpu_temp_c;
+                if cpu.is_some() && gpu.is_some() {
+                    return ThermalSnapshot {
+                        cpu_temp_c: cpu,
+                        gpu_temp_c: gpu,
+                    };
+                }
+                if cpu.is_some() || gpu.is_some() {
+                    let sysfs = read_sysfs_zones();
+                    return ThermalSnapshot {
+                        cpu_temp_c: cpu.or(sysfs.cpu_temp_c),
+                        gpu_temp_c: gpu.or(sysfs.gpu_temp_c),
+                    };
+                }
             }
-            let sysfs = read_sysfs_zones();
-            return ThermalSnapshot {
-                cpu_temp_c: snap.cpu_temp_c.or(sysfs.cpu_temp_c),
-                gpu_temp_c: snap.gpu_temp_c.or(sysfs.gpu_temp_c),
-            };
+
+            if let Some(snap) = read_thermal_service() {
+                if snap.cpu_temp_c.is_some() && snap.gpu_temp_c.is_some() {
+                    return snap;
+                }
+                let sysfs = read_sysfs_zones();
+                return ThermalSnapshot {
+                    cpu_temp_c: snap.cpu_temp_c.or(sysfs.cpu_temp_c),
+                    gpu_temp_c: snap.gpu_temp_c.or(sysfs.gpu_temp_c),
+                };
+            }
         }
 
         read_sysfs_zones()

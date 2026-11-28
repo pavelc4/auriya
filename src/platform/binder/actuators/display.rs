@@ -84,13 +84,135 @@ pub fn query_binder_display_modes(
                 return Ok(Some(modes));
             }
         }
-        Ok(None)
+        Ok(super::surfaceflinger::query_surfaceflinger_display_modes())
     }
 
     #[cfg(not(target_os = "android"))]
     {
         let _ = display_id;
         Ok(None)
+    }
+}
+
+/// Event emitted by `IDisplayManagerCallback.onDisplayEvent(displayId, event)`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DisplayEvent {
+    pub display_id: i32,
+    /// 1 = ADDED, 2 = CHANGED (includes power/screen state & refresh rate), 3 = REMOVED
+    pub event: i32,
+    pub seq: u64,
+}
+
+/// Return the cached display refresh rate in Hz without issuing any Binder IPC.
+pub fn cached_active_display_refresh_rate() -> Option<f32> {
+    DISPLAY_HZ_CACHE
+        .lock()
+        .ok()
+        .and_then(|guard| guard.map(|(hz, _)| hz as f32))
+}
+
+/// Invalidate cached active display refresh rate (called on display change callbacks).
+pub fn invalidate_display_hz_cache() {
+    if let Ok(mut guard) = DISPLAY_HZ_CACHE.lock() {
+        *guard = None;
+    }
+}
+
+/// Register a Native Binder `IDisplayManagerCallback` with `display` (`registerCallback`, tx 4).
+/// Returns a Tokio `watch::Receiver<DisplayEvent>` that wakes immediately on screen/mode changes.
+pub fn start_display_event_watcher() -> Option<tokio::sync::watch::Receiver<DisplayEvent>> {
+    let (tx, rx) = tokio::sync::watch::channel(DisplayEvent::default());
+
+    #[cfg(target_os = "android")]
+    {
+        if !crate::platform::binder::ensure_thread_pool_started() {
+            return None;
+        }
+        let svc = rsbinder::hub::check_service("display")?;
+        let proxy = svc.as_proxy()?;
+
+        let stub = DisplayManagerCallbackStub {
+            tx,
+            seq: std::sync::atomic::AtomicU64::new(0),
+        };
+        let binder = rsbinder::Binder::new(stub);
+        let sibinder = rsbinder::Interface::as_binder(&binder);
+
+        // IDisplayManager.registerCallback(IDisplayManagerCallback) = tx 4
+        let mut data = proxy.prepare_transact(true).ok()?;
+        data.write(&sibinder).ok()?;
+        let reply = proxy.submit_transact(4, &data, 0).ok()?;
+        if let Some(mut rep) = reply {
+            let ex = rep.read_i32().unwrap_or(-1);
+            if ex != 0 {
+                tracing::debug!(
+                    target: "auriya::display",
+                    "IDisplayManager.registerCallback rejected (ex={ex})"
+                );
+                return None;
+            }
+        }
+
+        let _ = REGISTERED_DISPLAY_CALLBACK.set(sibinder);
+        tracing::info!(
+            target: "auriya::display",
+            "Registered Native Binder IDisplayManagerCallback (event-driven)"
+        );
+        Some(rx)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (tx, rx);
+        None
+    }
+}
+
+#[cfg(target_os = "android")]
+static REGISTERED_DISPLAY_CALLBACK: std::sync::OnceLock<rsbinder::SIBinder> =
+    std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+struct DisplayManagerCallbackStub {
+    tx: tokio::sync::watch::Sender<DisplayEvent>,
+    seq: std::sync::atomic::AtomicU64,
+}
+
+#[cfg(target_os = "android")]
+impl rsbinder::Remotable for DisplayManagerCallbackStub {
+    fn descriptor() -> &'static str {
+        "android.hardware.display.IDisplayManagerCallback"
+    }
+
+    fn on_transact(
+        &self,
+        code: rsbinder::TransactionCode,
+        reader: &mut rsbinder::Parcel,
+        _reply: &mut rsbinder::Parcel,
+    ) -> rsbinder::Result<()> {
+        // IDisplayManagerCallback.onDisplayEvent(int displayId, int event) = tx 1
+        if code != 1 {
+            return Err(rsbinder::StatusCode::UnknownTransaction);
+        }
+        let display_id = reader.read_i32()?;
+        let event = reader.read_i32()?;
+        if display_id == 0 {
+            invalidate_display_hz_cache();
+            let seq = self
+                .seq
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                .wrapping_add(1);
+            self.tx.send_replace(DisplayEvent {
+                display_id,
+                event,
+                seq,
+            });
+        }
+        Ok(())
+    }
+
+    fn on_dump(&self, _writer: &mut dyn std::io::Write, _args: &[String]) -> rsbinder::Result<()> {
+        Ok(())
     }
 }
 

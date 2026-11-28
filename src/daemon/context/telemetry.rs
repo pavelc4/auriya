@@ -145,6 +145,7 @@ pub fn format_telemetry(st: &CurrentState) -> String {
         };
         let source = match st.fps_source {
             Some(crate::core::fps::FpsSource::Ebpf) => "ebpf",
+            Some(crate::core::fps::FpsSource::SurfaceFlinger) => "surfaceflinger",
             Some(crate::core::fps::FpsSource::Sysfs) => "sysfs",
             None => "?",
         };

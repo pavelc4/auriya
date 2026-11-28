@@ -2,13 +2,15 @@ use super::sysfs::SysfsFpsReader;
 use super::types::{FpsReading, FpsSource};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 /// Number of frames for the short-window EMA (≈ ½s at 60 fps).
 const SHORT_WINDOW: usize = 30;
 
 pub struct FpsMeter {
     ebpf_rx: Option<broadcast::Receiver<Duration>>,
+    sf_rx: Option<watch::Receiver<Option<f64>>>,
+    last_sf_fps: Option<(f64, Instant)>,
     frametimes: VecDeque<Duration>,
     sysfs: SysfsFpsReader,
     last_ebpf_frame: Instant,
@@ -17,15 +19,25 @@ pub struct FpsMeter {
 
 impl FpsMeter {
     pub fn new(ebpf_rx: Option<broadcast::Receiver<Duration>>) -> Self {
+        Self::with_surfaceflinger(ebpf_rx, None)
+    }
+
+    pub fn with_surfaceflinger(
+        ebpf_rx: Option<broadcast::Receiver<Duration>>,
+        sf_rx: Option<watch::Receiver<Option<f64>>>,
+    ) -> Self {
         let sysfs = SysfsFpsReader::new();
         tracing::debug!(
             target: "auriya::fps",
-            "FPS     | sysfs={:?} ebpf={}",
+            "FPS     | sysfs={:?} ebpf={} sf_listener={}",
             sysfs.path,
             ebpf_rx.is_some(),
+            sf_rx.is_some(),
         );
         Self {
             ebpf_rx,
+            sf_rx,
+            last_sf_fps: None,
             frametimes: VecDeque::with_capacity(SHORT_WINDOW),
             sysfs,
             last_ebpf_frame: Instant::now(),
@@ -36,12 +48,14 @@ impl FpsMeter {
     /// Clear all cached readings and frame queues when exiting game
     pub fn clear(&mut self) {
         self.frametimes.clear();
+        self.last_sf_fps = None;
         self.sysfs.clear();
     }
 
-    /// Read the current FPS from the best available source.
-    /// Prioritizes real-time eBPF frame stream when actively receiving frames,
-    /// and seamlessly falls back to the hardware sysfs reader when eBPF is idle or unavailable.
+    /// Read the current FPS from the best available source:
+    /// 1. Real-time eBPF frame stream
+    /// 2. Event-driven `SurfaceFlingerAIDL` `IFpsListener`
+    /// 3. Hardware sysfs fallback
     pub fn read(&mut self) -> Option<FpsReading> {
         let ebpf_reading = match self.ebpf_rx.as_mut() {
             Some(_) => {
@@ -54,27 +68,52 @@ impl FpsMeter {
             None => None,
         };
 
-        match ebpf_reading {
-            Some(reading) => {
-                tracing::trace!(
-                    target: "auriya::fps",
-                    "FPS read | source=ebpf fps={:.1} window={}",
-                    reading.fps,
-                    self.frametimes.len()
-                );
-                Some(reading)
-            }
-            None => {
-                let sysfs_reading = self.sysfs.read();
-                tracing::trace!(
-                    target: "auriya::fps",
-                    "FPS read | ebpf_idle (buffered={}, elapsed_ms={}) -> sysfs={:?}",
-                    self.frametimes.len(),
-                    self.last_ebpf_frame.elapsed().as_millis(),
-                    sysfs_reading.map(|r| r.fps)
-                );
-                sysfs_reading
-            }
+        if let Some(reading) = ebpf_reading {
+            tracing::trace!(
+                target: "auriya::fps",
+                "FPS read | source=ebpf fps={:.1} window={}",
+                reading.fps,
+                self.frametimes.len()
+            );
+            return Some(reading);
+        }
+
+        if let Some(sf_fps) = self.sample_surfaceflinger_fps() {
+            tracing::trace!(
+                target: "auriya::fps",
+                "FPS read | source=surfaceflinger fps={:.1}",
+                sf_fps
+            );
+            return Some(FpsReading {
+                fps: sf_fps,
+                source: FpsSource::SurfaceFlinger,
+            });
+        }
+
+        let sysfs_reading = self.sysfs.read();
+        tracing::trace!(
+            target: "auriya::fps",
+            "FPS read | ebpf_idle (buffered={}, elapsed_ms={}) -> sysfs={:?}",
+            self.frametimes.len(),
+            self.last_ebpf_frame.elapsed().as_millis(),
+            sysfs_reading.map(|r| r.fps)
+        );
+        sysfs_reading
+    }
+
+    fn sample_surfaceflinger_fps(&mut self) -> Option<f64> {
+        if let Some(rx) = &mut self.sf_rx
+            && rx.has_changed().unwrap_or(false)
+            && let Some(fps) = *rx.borrow_and_update()
+            && (0.1..=500.0).contains(&fps)
+        {
+            self.last_sf_fps = Some((fps, Instant::now()));
+        }
+        let (fps, at) = self.last_sf_fps?;
+        if at.elapsed() <= Duration::from_secs(2) {
+            Some(fps)
+        } else {
+            None
         }
     }
 

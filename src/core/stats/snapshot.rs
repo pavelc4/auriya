@@ -68,6 +68,8 @@ pub struct GpuCard {
     pub load_pct: Option<u32>,
     #[serde(default)]
     pub vendor: Option<Cow<'static, str>>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub mem_mb: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -288,25 +290,19 @@ fn sample_system_card() -> Option<SystemCard> {
 fn sample_binder_card() -> BinderCard {
     #[cfg(target_os = "android")]
     {
-        let client = crate::platform::binder::BinderClient::new();
-        let operational = client.is_operational();
-        let screen_interactive = client.is_screen_interactive().unwrap_or(true);
-        let is_floating = client
-            .get_foreground_task()
-            .ok()
-            .flatten()
-            .map(|t| t.is_floating)
-            .unwrap_or(false);
+        // Use strictly zero-IPC cached/sysfs reads so STATS / STREAM_STATS
+        // never blocks Tokio workers or adds Binder load to system_server.
+        let operational = crate::platform::binder::BinderClient::is_healthy();
+        let screen_interactive =
+            crate::platform::binder::client::probe_screen_awake().unwrap_or(true);
         let wifi_low_latency = crate::platform::binder::is_wifi_low_latency_active();
         let statusbar_locked = crate::platform::binder::is_statusbar_locked();
-        let refresh_rate_hz = crate::platform::binder::get_user_preferred_display_mode()
-            .ok()
-            .flatten();
+        let refresh_rate_hz = crate::platform::binder::cached_active_display_refresh_rate();
 
         BinderCard {
             operational,
             screen_interactive,
-            is_floating,
+            is_floating: false,
             wifi_low_latency,
             statusbar_locked,
             dnd_mode: 0,
@@ -391,6 +387,7 @@ impl StatsSnapshot {
                 mhz: g.cur_freq_mhz,
                 load_pct: g.load_pct,
                 vendor: g.vendor.map(Cow::Borrowed),
+                mem_mb: g.mem_mb,
             }),
             session: SessionCard {
                 pkg: pkg.map(str::to_string),
