@@ -17,7 +17,7 @@ use tracing::{debug, error, info, warn};
 pub use r#loop::{
     INGAME_INTERVAL_MS, SCREEN_OFF_INTERVAL_MS, run_with_config, run_with_config_and_logger,
 };
-pub use status_file::{STATUS_FILE, update_current_profile_file};
+pub use status_file::STATUS_FILE;
 pub(crate) use status_file::{bump_log, now_ms, should_log_change};
 
 pub type ReloadHandle =
@@ -467,10 +467,6 @@ impl Daemon {
                     cur.fps_source = None;
                 }
             }
-        }
-
-        if let Some(mode) = self.last.profile_mode {
-            update_current_profile_file(mode);
         }
     }
 }

@@ -488,28 +488,17 @@ class UiViewModel(
                 _currentProfile.value = stats.session.profile.lowercase()
             }
         } else {
-            val currentProfileFile = RootShell.readText(ConfigPaths.CURRENT_PROFILE_FILE)?.trim()
+            val fromSettings =
+                _settings.value.daemon.defaultMode
+                    .ifEmpty { _currentProfile.value }
             val rawProfile =
-                if (!currentProfileFile.isNullOrEmpty()) {
-                    when (currentProfileFile) {
-                        "1" -> "Performance"
-                        "2" -> "Balance"
-                        "3" -> "Powersave"
-                        "4", "fas", "fast" -> "FAS"
-                        else -> currentProfileFile.replaceFirstChar { it.uppercase() }
-                    }
-                } else {
-                    val fromSettings =
-                        _settings.value.daemon.defaultMode
-                            .ifEmpty { _currentProfile.value }
-                    when (fromSettings.lowercase()) {
-                        "performance" -> "Performance"
-                        "balance" -> "Balance"
-                        "powersave" -> "Powersave"
-                        "fast", "fas", "4" -> "FAS"
-                        "" -> "Unknown"
-                        else -> fromSettings.replaceFirstChar { it.uppercase() }
-                    }
+                when (fromSettings.lowercase()) {
+                    "performance" -> "Performance"
+                    "balance" -> "Balance"
+                    "powersave" -> "Powersave"
+                    "fast", "fas", "4" -> "FAS"
+                    "" -> "Unknown"
+                    else -> fromSettings.replaceFirstChar { it.uppercase() }
                 }
 
             _daemonActive.value = false

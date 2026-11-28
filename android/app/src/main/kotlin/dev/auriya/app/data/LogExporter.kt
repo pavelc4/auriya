@@ -116,7 +116,6 @@ object LogExporter {
         copyFile(source, writer, "/data/adb/auriya/boot_error.log", "auriya/boot_error.log")
         copyFile(source, writer, ConfigPaths.SETTINGS_FILE, "auriya/settings.toml")
         copyFile(source, writer, ConfigPaths.GAMELIST_FILE, "auriya/gamelist.toml")
-        copyFile(source, writer, ConfigPaths.CURRENT_PROFILE_FILE, "auriya/current_profile")
         copyFile(source, writer, "/data/adb/modules/auriya/module.prop", "auriya/module.prop")
 
         val ctl = ConfigPaths.AURIYACTL_BIN

@@ -20,10 +20,7 @@ class AuriyaTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val current =
-            StatsParser.fetchStats()?.session?.profile?.lowercase()
-                ?: RootShell.readText(ConfigPaths.CURRENT_PROFILE_FILE)?.trim()?.lowercase()
-                ?: "balance"
+        val current = resolveCurrentProfile()
         val nextMode =
             when (current) {
                 "1", "performance" -> "balance"
@@ -32,22 +29,14 @@ class AuriyaTileService : TileService() {
                 "4", "fast", "fas" -> "performance"
                 else -> "balance"
             }
-        val nextCode =
-            when (nextMode) {
-                "performance" -> "1"
-                "balance" -> "2"
-                "powersave" -> "3"
-                "fast", "fas" -> "4"
-                else -> "2"
-            }
 
-        // 1. Notify daemon via CLI
-        RootShell.exec("${ConfigPaths.AURIYACTL_BIN} set-profile $nextMode")
+        // 1. Notify daemon via IPC (fallback to CLI)
+        val resp = StatsParser.sendCommand("SETPROFILE ${nextMode.uppercase()}")
+        if (resp == null || !resp.startsWith("OK")) {
+            RootShell.exec("${ConfigPaths.AURIYACTL_BIN} set-profile $nextMode")
+        }
 
-        // 2. Persist current profile code for backwards compatibility
-        RootShell.writeText(ConfigPaths.CURRENT_PROFILE_FILE, nextCode)
-
-        // 3. Persist profile choice directly to settings.toml
+        // 2. Persist profile choice directly to settings.toml
         val settingsText = RootShell.readText(ConfigPaths.SETTINGS_FILE)
         if (settingsText != null) {
             try {
@@ -73,12 +62,23 @@ class AuriyaTileService : TileService() {
         updateTileState()
     }
 
+    private fun resolveCurrentProfile(): String {
+        StatsParser.fetchStats()?.session?.profile?.lowercase()?.takeIf { it.isNotEmpty() }?.let {
+            return it
+        }
+        val settingsText = RootShell.readText(ConfigPaths.SETTINGS_FILE)
+        if (settingsText != null) {
+            runCatching { TomlParser.parseSettings(settingsText).daemon.defaultMode.lowercase() }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { return it }
+        }
+        return "balance"
+    }
+
     private fun updateTileState() {
         val tile = qsTile ?: return
-        val current =
-            StatsParser.fetchStats()?.session?.profile?.lowercase()
-                ?: RootShell.readText(ConfigPaths.CURRENT_PROFILE_FILE)?.trim()?.lowercase()
-                ?: "balance"
+        val current = resolveCurrentProfile()
         val profileName = getString(profileTitleRes(current))
         val iconRes =
             when (current) {
