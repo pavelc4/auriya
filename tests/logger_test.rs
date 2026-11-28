@@ -130,6 +130,38 @@ fn test_log_writer_file_and_rotation() {
 }
 
 #[test]
+fn test_log_writer_concurrent_rotation_no_deadlock() {
+    use std::sync::Arc;
+    use std::thread;
+
+    let dir = tempdir().unwrap();
+    let log_path = dir.path().join("daemon.log");
+    let writer = Arc::new(LogWriter::with_max_size(&log_path, 4096));
+
+    let handles: Vec<_> = (0..8)
+        .map(|tid| {
+            let w = Arc::clone(&writer);
+            thread::spawn(move || {
+                let line = format!(
+                    "[   12.345678] auriya: DEBUG  | worker {tid} payload line 0123456789abcdef\n"
+                );
+                for _ in 0..400 {
+                    w.write_bytes(line.as_bytes());
+                }
+            })
+        })
+        .collect();
+
+    for h in handles {
+        h.join()
+            .expect("logger worker thread panicked or deadlocked");
+    }
+
+    assert!(log_path.exists());
+    assert!(dir.path().join("daemon.log.old").exists());
+}
+
+#[test]
 fn test_module_prop_status_update() {
     let dir = tempdir().unwrap();
     let prop_path = dir.path().join("module.prop");
