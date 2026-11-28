@@ -35,7 +35,8 @@ impl Daemon {
     async fn apply_powersave_state(&mut self) -> Result<()> {
         let (screen_awake, battery_saver) = self.status_cache.power_state();
         let target = ProfileMode::Powersave;
-        if self.last.profile_mode != Some(target) {
+        let entering_powersave = self.last.profile_mode != Some(target);
+        if entering_powersave {
             if let Err(e) = profile::apply_powersave() {
                 error!(target: "auriya::profile", ?e, "Failed to apply POWERSAVE");
             } else {
@@ -55,26 +56,28 @@ impl Daemon {
         self.last_fps_config = None;
         self.fps_meter.clear();
         self.set_pid(None);
-        self.sync_dnd(crate::platform::binder::DndMode::All);
-        let _ = crate::platform::binder::set_wifi_low_latency_lock(false);
-        let _ = crate::platform::binder::set_statusbar_lock(false);
-        let _ = crate::platform::binder::set_high_touch_polling_rate(false);
-        self.sync_rotation(false);
-        if self.applied_refresh_rate != Some(60) && self.apply_refresh_rate(60) {
-            self.applied_refresh_rate = Some(60);
+        if entering_powersave {
+            self.sync_dnd(crate::platform::binder::DndMode::All);
+            let _ = crate::platform::binder::set_wifi_low_latency_lock(false);
+            let _ = crate::platform::binder::set_statusbar_lock(false);
+            let _ = crate::platform::binder::set_high_touch_polling_rate(false);
+            self.sync_rotation(false);
+            if self.applied_refresh_rate != Some(60) && self.apply_refresh_rate(60) {
+                self.applied_refresh_rate = Some(60);
+            }
+            let _ = crate::platform::binder::set_power_mode(
+                crate::platform::binder::PowerMode::ExpensiveRendering,
+                false,
+            );
+            let _ = crate::platform::binder::set_power_mode(
+                crate::platform::binder::PowerMode::SustainedPerformance,
+                false,
+            );
+            let _ = crate::platform::binder::set_power_mode(
+                crate::platform::binder::PowerMode::DeviceIdle,
+                true,
+            );
         }
-        let _ = crate::platform::binder::set_power_mode(
-            crate::platform::binder::PowerMode::ExpensiveRendering,
-            false,
-        );
-        let _ = crate::platform::binder::set_power_mode(
-            crate::platform::binder::PowerMode::SustainedPerformance,
-            false,
-        );
-        let _ = crate::platform::binder::set_power_mode(
-            crate::platform::binder::PowerMode::DeviceIdle,
-            true,
-        );
         self.last.screen_awake = Some(screen_awake);
         self.last.battery_saver = Some(battery_saver);
         Ok(())

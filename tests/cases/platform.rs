@@ -21,3 +21,46 @@ fn test_platform_facade_thermal_preset() {
     let p = "extreme".parse::<ThermalPreset>().unwrap();
     assert_eq!(p, ThermalPreset::Extreme);
 }
+
+#[test]
+fn test_probe_screen_awake_drm_and_backlight() {
+    use auriya::platform::binder::client::probe_screen_awake_from;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let drm = tmp.path().join("drm");
+    let dsi = drm.join("card0-DSI-1");
+    let bl = tmp.path().join("backlight");
+    let panel = bl.join("panel0-backlight");
+    let legacy = tmp.path().join("lcd-backlight-brightness");
+    std::fs::create_dir_all(&dsi).unwrap();
+    std::fs::create_dir_all(&panel).unwrap();
+
+    // Active display: DPMS On and backlight > 0
+    std::fs::write(dsi.join("dpms"), "On\n").unwrap();
+    std::fs::write(panel.join("brightness"), "430\n").unwrap();
+    assert_eq!(probe_screen_awake_from(&drm, &bl, &legacy), Some(true));
+
+    // Backlight 0 while DPMS still transitioning -> asleep
+    std::fs::write(panel.join("brightness"), "0\n").unwrap();
+    assert_eq!(probe_screen_awake_from(&drm, &bl, &legacy), Some(false));
+
+    // DPMS Off immediately reports asleep regardless of backlight
+    std::fs::write(panel.join("brightness"), "200\n").unwrap();
+    std::fs::write(dsi.join("dpms"), "Off\n").unwrap();
+    assert_eq!(probe_screen_awake_from(&drm, &bl, &legacy), Some(false));
+
+    // Legacy LED fallback when DRM and backlight dirs are missing
+    let missing = tmp.path().join("missing");
+    std::fs::write(&legacy, "120\n").unwrap();
+    assert_eq!(
+        probe_screen_awake_from(&missing, &missing, &legacy),
+        Some(true)
+    );
+    std::fs::write(&legacy, "0\n").unwrap();
+    assert_eq!(
+        probe_screen_awake_from(&missing, &missing, &legacy),
+        Some(false)
+    );
+    std::fs::remove_file(&legacy).unwrap();
+    assert_eq!(probe_screen_awake_from(&missing, &missing, &legacy), None);
+}

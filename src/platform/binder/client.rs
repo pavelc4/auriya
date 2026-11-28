@@ -57,20 +57,22 @@ impl BinderClient {
         }
     }
 
-    /// Check if screen is currently interactive (awake) via PowerManager.
+    /// Check if screen is currently interactive (awake).
+    /// Reads kernel DRM DPMS and display backlight brightness sysfs nodes directly
+    /// so sleep transitions trigger Powersave without AIDL transaction-code drift.
     pub fn is_screen_interactive(&self) -> Result<bool> {
-        if !self.connected {
-            return Ok(true);
-        }
-
         #[cfg(target_os = "android")]
         {
-            if rsbinder::ProcessState::is_initialized()
-                && let Some(_pm_binder) = rsbinder::hub::check_service("power")
+            if let Some(awake) = probe_screen_awake() {
+                return Ok(awake);
+            }
+            if self.connected
+                && rsbinder::ProcessState::is_initialized()
+                && rsbinder::hub::check_service("power").is_some()
             {
                 return Ok(true);
             }
-            anyhow::bail!("PowerManager service not found")
+            Ok(true)
         }
 
         #[cfg(not(target_os = "android"))]
@@ -208,6 +210,70 @@ pub struct ForegroundTask {
     pub package: String,
     pub pid: Option<i32>,
     pub is_floating: bool,
+}
+
+/// Probe display awake state from standard Linux/Android DRM and backlight sysfs paths.
+pub fn probe_screen_awake() -> Option<bool> {
+    probe_screen_awake_from(
+        std::path::Path::new("/sys/class/drm"),
+        std::path::Path::new("/sys/class/backlight"),
+        std::path::Path::new("/sys/class/leds/lcd-backlight/brightness"),
+    )
+}
+
+/// Testable sysfs display state probe.
+/// Returns `Some(false)` when the primary DSI panel reports DPMS off/standby/suspend
+/// or when display backlight brightness is 0; `Some(true)` when active; `None` if no
+/// display node can be read.
+pub fn probe_screen_awake_from(
+    drm_dir: &std::path::Path,
+    backlight_dir: &std::path::Path,
+    legacy_led_brightness: &std::path::Path,
+) -> Option<bool> {
+    let mut drm_on = None;
+    if let Ok(entries) = std::fs::read_dir(drm_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if !name_str.contains("DSI") && !name_str.contains("eDP") {
+                continue;
+            }
+            let dpms_path = entry.path().join("dpms");
+            if let Ok(raw) = std::fs::read_to_string(&dpms_path) {
+                match raw.trim().to_ascii_lowercase().as_str() {
+                    "off" | "standby" | "suspend" => return Some(false),
+                    "on" => drm_on = Some(true),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    if let Some(bright) = read_backlight_brightness(backlight_dir, legacy_led_brightness) {
+        return Some(bright > 0);
+    }
+
+    drm_on
+}
+
+fn read_backlight_brightness(
+    backlight_dir: &std::path::Path,
+    legacy_led_brightness: &std::path::Path,
+) -> Option<u64> {
+    if let Ok(entries) = std::fs::read_dir(backlight_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path().join("brightness");
+            if let Ok(raw) = std::fs::read_to_string(path)
+                && let Ok(val) = raw.trim().parse::<u64>()
+            {
+                return Some(val);
+            }
+        }
+    }
+
+    std::fs::read_to_string(legacy_led_brightness)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
 }
 
 /// Helper to determine if the window bounds indicate a floating, freeform, or split-screen window.
