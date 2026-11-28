@@ -8,6 +8,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::watch;
 use tokio::{signal, time};
 use tracing::{debug, error, info};
 
@@ -40,11 +41,16 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
         )
     };
 
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+
     let (proc_tx, mut proc_rx) = tokio::sync::mpsc::channel(32);
     let observer = crate::platform::binder::ProcessObserver::new(proc_tx);
-    if let Err(e) = observer.register() {
+    if let Err(e) = observer.register_with_shutdown(shutdown_rx.clone()) {
         tracing::debug!(target: "auriya::binder", "ProcessObserver registration deferred: {:?}", e);
     }
+
+    let mut thermal_rx = crate::platform::binder::start_thermal_hal_watcher();
+    let mut display_rx = crate::platform::binder::start_display_event_watcher();
 
     let (event_tx, mut event_rx) = event::channel();
 
@@ -58,7 +64,9 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
         debug!(target: "auriya::daemon", "MTK PPM fix applied");
     }
 
-    daemon.init_ipc(filter_handle).await;
+    daemon
+        .init_ipc_with_shutdown(filter_handle, shutdown_rx.clone())
+        .await;
 
     tokio::time::sleep(time::Duration::from_millis(200)).await;
     debug!(target: "auriya::daemon", "IPC socket ready at /dev/socket/auriya.sock");
@@ -67,7 +75,14 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
 
     start_module_update_watcher(daemon.event_tx.clone());
 
-    debug!(target: "auriya::daemon", "Tick loop started (adaptive: {}ms idle, {}ms gaming)", daemon.normal_interval_ms, INGAME_INTERVAL_MS);
+    debug!(
+        target: "auriya::daemon",
+        "Tick loop started (adaptive: {}ms idle, {}ms gaming, thermal_hal={}, display_cb={})",
+        daemon.normal_interval_ms,
+        INGAME_INTERVAL_MS,
+        thermal_rx.is_some(),
+        display_rx.is_some(),
+    );
 
     let mut sigterm =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
@@ -75,7 +90,7 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
     daemon.tick().await;
 
     loop {
-        let sleep_ms = match (daemon.is_suspended(), daemon.has_active_monitored_app()) {
+        let sleep_ms = match (daemon.is_suspended(), daemon.is_in_game_session()) {
             (true, _) => SCREEN_OFF_INTERVAL_MS,
             (false, true) => INGAME_INTERVAL_MS,
             (false, false) => daemon.normal_interval_ms,
@@ -85,6 +100,7 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
             biased;
             _ = signal::ctrl_c() => {
                 info!(target: "auriya::daemon", "Daemon | Received Ctrl-C, shutting down");
+                let _ = shutdown_tx.send(true);
                 daemon.shutdown_cleanup();
                 break;
             }
@@ -95,6 +111,7 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
                 }
             } => {
                 info!(target: "auriya::daemon", "Daemon | Received SIGTERM, shutting down");
+                let _ = shutdown_tx.send(true);
                 daemon.shutdown_cleanup();
                 break;
             }
@@ -105,23 +122,30 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
                         daemon.tick().await;
                     }
                     DaemonEvent::ForegroundChanged { pid, uid, foreground } => {
-                        if foreground
-                            && let Some(pkg) = crate::platform::common::procfs::get_process_package(pid)
-                        {
-                            daemon.status_cache.store(crate::core::status::SystemStatus {
-                                focused_app: Some(pkg),
-                                focused_pid: Some(pid),
-                                focused_uid: Some(uid),
-                                screen_awake: Some(true),
-                                battery_saver: None,
-                                zen_mode: None,
-                                is_floating: None,
-                            });
+                        if foreground {
+                            let pkg_opt = tokio::task::spawn_blocking(move || {
+                                crate::platform::common::procfs::get_process_package(pid)
+                            })
+                            .await
+                            .ok()
+                            .flatten();
+                            if let Some(pkg) = pkg_opt {
+                                daemon.status_cache.store(crate::core::status::SystemStatus {
+                                    focused_app: Some(pkg),
+                                    focused_pid: Some(pid),
+                                    focused_uid: Some(uid),
+                                    screen_awake: Some(true),
+                                    battery_saver: None,
+                                    zen_mode: None,
+                                    is_floating: None,
+                                });
+                            }
                         }
                         daemon.tick().await;
                     }
                     DaemonEvent::ModuleUpdate => {
                         info!(target: "auriya::daemon", "Daemon | Module update staged, stopping gracefully");
+                        let _ = shutdown_tx.send(true);
                         daemon.shutdown_cleanup();
                         break;
                     }
@@ -130,44 +154,47 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
             Some(p_ev) = proc_rx.recv() => {
                 match p_ev.event_type {
                     crate::platform::binder::ProcessEventType::ForegroundActivitiesChanged => {
-                        if p_ev.foreground {
-                            let pkg = p_ev.pkg.or_else(|| {
-                                if p_ev.pid > 0 {
-                                    crate::platform::common::procfs::get_process_package(p_ev.pid)
-                                } else {
-                                    None
-                                }
-                            })
-                            .or_else(|| {
+                        let last_pid = daemon.last.pid;
+                        let resolved = tokio::task::spawn_blocking(move || {
+                            if p_ev.foreground {
+                                let pkg = p_ev
+                                    .pkg
+                                    .or_else(|| {
+                                        (p_ev.pid > 0).then(|| {
+                                            crate::platform::common::procfs::get_process_package(p_ev.pid)
+                                        })?
+                                    })
+                                    .filter(|p| {
+                                        !crate::platform::common::procfs::is_ignorable_system_proc(p)
+                                    })
+                                    .or_else(|| {
+                                        crate::platform::common::procfs::query_current_foreground()
+                                            .map(|(p, _)| p)
+                                    });
+                                pkg.map(|pkg| {
+                                    let pid = if p_ev.pid > 0 {
+                                        Some(p_ev.pid)
+                                    } else {
+                                        crate::platform::common::procfs::find_pid_by_package(&pkg)
+                                    };
+                                    (pkg, pid, Some(p_ev.uid))
+                                })
+                            } else if last_pid == Some(p_ev.pid) {
                                 crate::platform::common::procfs::query_current_foreground()
-                                    .map(|(p, _)| p)
-                            });
-
-                            if let Some(pkg) = pkg {
-                                let pid = if p_ev.pid > 0 {
-                                    Some(p_ev.pid)
-                                } else {
-                                    crate::platform::common::procfs::find_pid_by_package(&pkg)
-                                };
-
-                                daemon.status_cache.store(crate::core::status::SystemStatus {
-                                    focused_app: Some(pkg),
-                                    focused_pid: pid,
-                                    focused_uid: Some(p_ev.uid),
-                                    screen_awake: Some(true),
-                                    battery_saver: None,
-                                    zen_mode: None,
-                                    is_floating: None,
-                                });
+                                    .map(|(pkg, pid)| (pkg, pid, None))
+                            } else {
+                                None
                             }
-                        } else if daemon.last.pid == Some(p_ev.pid)
-                            && let Some((pkg, pid)) =
-                                crate::platform::common::procfs::query_current_foreground()
-                        {
+                        })
+                        .await
+                        .ok()
+                        .flatten();
+
+                        if let Some((pkg, pid, uid)) = resolved {
                             daemon.status_cache.store(crate::core::status::SystemStatus {
                                 focused_app: Some(pkg),
                                 focused_pid: pid,
-                                focused_uid: None,
+                                focused_uid: uid,
                                 screen_awake: Some(true),
                                 battery_saver: None,
                                 zen_mode: None,
@@ -183,6 +210,27 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
                         daemon.tick().await;
                     }
                     _ => {}
+                }
+            }
+            Ok(()) = async {
+                match display_rx.as_mut() {
+                    Some(rx) => rx.changed().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                debug!(target: "auriya::display", "DisplayManager event received, refreshing power/display state");
+                daemon.status_cache.invalidate_power_cache();
+                daemon.tick().await;
+            }
+            Ok(()) = async {
+                match thermal_rx.as_mut() {
+                    Some(rx) => rx.changed().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if daemon.is_in_game_session() {
+                    debug!(target: "auriya::thermal", "Thermal HAL push event received during game session");
+                    daemon.tick().await;
                 }
             }
             Some(msg) = watch_rx.recv() => {

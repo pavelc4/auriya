@@ -23,6 +23,13 @@ pub(crate) use status_file::{bump_log, now_ms, should_log_change};
 pub type ReloadHandle =
     tracing_subscriber::reload::Handle<tracing_subscriber::EnvFilter, tracing_subscriber::Registry>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RotationState {
+    FreezeCurrent,
+    FreezePortrait,
+    Thaw,
+}
+
 pub struct Daemon {
     pub(crate) log_debounce_ms: u128,
     pub(crate) _shared_settings: Arc<RwLock<crate::core::config::Settings>>,
@@ -55,7 +62,13 @@ pub struct Daemon {
     pub(crate) attached_ebpf_pids: Vec<i32>,
     pub(crate) active_mode: Arc<RwLock<ProfileMode>>,
     pub(crate) last_dnd: Option<crate::platform::binder::DndMode>,
+    pub(crate) last_touch_boost: Option<bool>,
+    pub(crate) last_rotation_state: Option<RotationState>,
     pub(crate) event_tx: EventSender,
+    pub(crate) actuator: crate::daemon::pipeline::actuator::ActuatorWorker,
+    pub(crate) _sf_fps_handle: Option<crate::platform::binder::SurfaceFlingerFpsHandle>,
+    pub(crate) adpf_session: Option<(i32, crate::platform::binder::PowerHintSession)>,
+    pub(crate) last_game_mode_pkg: Option<String>,
 }
 
 impl Daemon {
@@ -80,7 +93,7 @@ impl Daemon {
             .unwrap_or(ProfileMode::Balance);
         debug!(target: "auriya::daemon", "Default mode: {:?}", default_mode);
 
-        let (fas_controller, fps_meter, ebpf) = {
+        let (fas_controller, fps_meter, ebpf, sf_fps_handle) = {
             let e = match crate::core::ebpf::EbpfFrameStream::new(cfg.settings.fas.poll_interval_ms)
             {
                 Ok(e) => {
@@ -97,14 +110,16 @@ impl Daemon {
             };
 
             let ebpf_rx = e.as_ref().map(|e| e.subscribe());
-            let fps = FpsMeter::new(ebpf_rx);
+            let sf_fps_handle = crate::platform::binder::SurfaceFlingerFpsHandle::register(-1);
+            let sf_rx = sf_fps_handle.as_ref().map(|h| h.subscribe());
+            let fps = FpsMeter::with_surfaceflinger(ebpf_rx, sf_rx);
 
             let fas = if cfg.settings.fas.enabled {
                 if let Some(ref listener) = e {
                     let tuning = crate::core::fas::FasTuning::from_settings(&cfg.settings);
                     debug!(target: "auriya::daemon", "FAS enabled with eBPF (target_fps={}, mode={})", cfg.settings.fas.target_fps, cfg.settings.fas.default_mode);
                     let rx = listener.subscribe();
-                    let initial_rates = crate::platform::binder::query_binder_supported_rates();
+                    let initial_rates = derive_supported_rates(&supported_modes);
                     Some(Arc::new(tokio::sync::Mutex::new(
                         crate::core::fas::FasController::new(
                             rx,
@@ -124,7 +139,7 @@ impl Daemon {
                 None
             };
 
-            (fas, fps, e)
+            (fas, fps, e, sf_fps_handle)
         };
 
         let cached_whitelist: HashSet<String> = cfg
@@ -197,8 +212,18 @@ impl Daemon {
             attached_ebpf_pids: Vec::new(),
             active_mode: Arc::new(RwLock::new(default_mode)),
             last_dnd: None,
+            last_touch_boost: None,
+            last_rotation_state: None,
             event_tx,
+            actuator: crate::daemon::pipeline::actuator::ActuatorWorker::spawn(),
+            _sf_fps_handle: sf_fps_handle,
+            adpf_session: None,
+            last_game_mode_pkg: None,
         })
+    }
+
+    pub(crate) fn supported_rates_cached(&self) -> Vec<u32> {
+        derive_supported_rates(&self.supported_modes)
     }
 
     #[inline]
@@ -319,6 +344,15 @@ impl Daemon {
     }
 
     pub async fn init_ipc(&self, filter_handle: ReloadHandle) {
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        self.init_ipc_with_shutdown(filter_handle, rx).await;
+    }
+
+    pub async fn init_ipc_with_shutdown(
+        &self,
+        filter_handle: ReloadHandle,
+        shutdown_rx: tokio::sync::watch::Receiver<bool>,
+    ) {
         let current_log_level = Arc::new(RwLock::new(crate::daemon::ipc::LogLevelCmd::Info));
         let ctx = Arc::new(crate::daemon::context::DaemonContext {
             enabled: Arc::new(AtomicBool::new(true)),
@@ -342,7 +376,13 @@ impl Daemon {
 
         tokio::spawn(async move {
             debug!(target: "auriya::daemon", "Starting IPC socket listener...");
-            match crate::daemon::ipc::start("/dev/socket/auriya.sock", ctx).await {
+            match crate::daemon::ipc::start_with_shutdown(
+                "/dev/socket/auriya.sock",
+                ctx,
+                shutdown_rx,
+            )
+            .await
+            {
                 Ok(_) => info!(target: "auriya::daemon", "IPC    | Listener stopped"),
                 Err(e) => error!(target: "auriya::daemon", "IPC    | Error: {:?}", e),
             }
@@ -350,16 +390,21 @@ impl Daemon {
     }
 
     pub(crate) fn apply_refresh_rate(&self, hz: u32) -> bool {
-        if let Err(e) = crate::platform::binder::apply_refresh_rate(hz) {
-            error!(target: "auriya::binder", "Failed to apply refresh rate {hz}Hz: {}", e);
-            false
-        } else {
-            true
-        }
+        self.actuator
+            .send(crate::daemon::pipeline::actuator::ActuatorCmd::ApplyRefreshRate(hz));
+        true
     }
 
     pub(crate) fn shutdown_cleanup(&mut self) {
         debug!(target: "auriya::daemon", "Releasing overrides for graceful shutdown");
+        self.adpf_session = None;
+        if let Some(pkg) = self.last_game_mode_pkg.take() {
+            let _ = crate::platform::binder::set_game_mode(
+                &pkg,
+                crate::platform::binder::GameMode::Standard,
+                0,
+            );
+        }
         self.vendor_lock.unlock_all();
         self.ceiling_controller.restore();
         self.ceiling_controller.online_all();
@@ -434,8 +479,15 @@ impl Daemon {
     }
 
     fn publish_telemetry(&mut self) {
-        let telemetry = self.telemetry_hub.snapshot(&self.ceiling_controller.layout);
+        let mut telemetry = self.telemetry_hub.snapshot(&self.ceiling_controller.layout);
         let game_session = self.is_in_game_session();
+        if game_session
+            && let Some(pid) = self.last.pid
+            && let Some(ref mut gpu) = telemetry.gpu
+            && let Some(usage) = crate::platform::binder::query_process_gpu_memory(pid)
+        {
+            gpu.mem_mb = Some(usage.total_mb());
+        }
         let (screen_awake, battery_saver) = self.status_cache.power_state();
         self.last.screen_awake = Some(screen_awake);
         self.last.battery_saver = Some(battery_saver);
@@ -468,5 +520,16 @@ impl Daemon {
                 }
             }
         }
+    }
+}
+
+fn derive_supported_rates(modes: &[crate::platform::display::DisplayMode]) -> Vec<u32> {
+    let mut rates: Vec<u32> = modes.iter().map(|m| m.fps.round() as u32).collect();
+    rates.sort_unstable();
+    rates.dedup();
+    if rates.is_empty() {
+        vec![60, 120]
+    } else {
+        rates
     }
 }

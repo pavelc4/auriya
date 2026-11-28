@@ -71,7 +71,7 @@ impl Daemon {
                 }
             }
             (false, None) => {
-                let supported_rates = crate::platform::binder::query_binder_supported_rates();
+                let supported_rates = self.supported_rates_cached();
                 let max_allowed_hz = self.applied_refresh_rate.unwrap_or(0);
                 let effective_rates = if max_allowed_hz > 0 {
                     supported_rates
@@ -161,14 +161,23 @@ impl Daemon {
         );
 
         let pid_opt = self.last.pid;
+        if let Some((_, ref session)) = self.adpf_session {
+            use crate::platform::binder::SessionHint;
+            let hint = match action {
+                ScalingAction::BoostGpu => Some(SessionHint::GpuLoadUp),
+                ScalingAction::BoostCpu | ScalingAction::BoostBalanced => {
+                    Some(SessionHint::CpuLoadUp)
+                }
+                ScalingAction::Reduce => Some(SessionHint::CpuLoadDown),
+                ScalingAction::Maintain => None,
+            };
+            if let Some(h) = hint {
+                let _ = session.send_hint(h);
+            }
+        }
         match action {
             ScalingAction::BoostGpu => {
-                debug!(target: "auriya::fas", "FAS decision: BOOST_GPU → boosting GPU clock");
-                if let Err(e) = profile::apply_gpu_boost() {
-                    error!(target: "auriya::fas", ?e, "Failed to apply BOOST_GPU");
-                }
-                self.last.profile_mode = Some(ProfileMode::Performance);
-                Ok(true)
+                self.apply_boost_if_needed("BOOST_GPU", profile::apply_gpu_boost)
             }
             ScalingAction::BoostCpu => self.apply_boost_if_needed("BOOST_CPU", || {
                 profile::apply_cpu_boost(game_governor, pid_opt)

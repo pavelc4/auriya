@@ -1,9 +1,10 @@
 use super::PipelineDecision;
+use super::actuator::ActuatorCmd;
 use crate::core::config::gamelist::GameList;
 use crate::core::profile::{self, ProfileMode};
 use crate::daemon::engine::{Daemon, bump_log, should_log_change};
+use crate::platform::binder::{DndMode, GameMode, PowerHintSession, PowerMode};
 use anyhow::Result;
-use std::sync::Arc;
 use tracing::{debug, error, warn};
 
 impl Daemon {
@@ -56,27 +57,26 @@ impl Daemon {
         self.last_fps_config = None;
         self.fps_meter.clear();
         self.set_pid(None);
+        self.clear_game_binder_sessions();
         if entering_powersave {
-            self.sync_dnd(crate::platform::binder::DndMode::All);
-            let _ = crate::platform::binder::set_wifi_low_latency_lock(false);
-            let _ = crate::platform::binder::set_statusbar_lock(false);
-            let _ = crate::platform::binder::set_high_touch_polling_rate(false);
+            self.sync_dnd(DndMode::All);
+            self.actuator.send(ActuatorCmd::SetWifiLowLatency(false));
+            self.actuator.send(ActuatorCmd::SetStatusbarLock(false));
+            self.sync_touch_boost(false);
             self.sync_rotation(false);
             if self.applied_refresh_rate != Some(60) && self.apply_refresh_rate(60) {
                 self.applied_refresh_rate = Some(60);
             }
-            let _ = crate::platform::binder::set_power_mode(
-                crate::platform::binder::PowerMode::ExpensiveRendering,
+            self.actuator.send(ActuatorCmd::SetPowerMode(
+                PowerMode::ExpensiveRendering,
                 false,
-            );
-            let _ = crate::platform::binder::set_power_mode(
-                crate::platform::binder::PowerMode::SustainedPerformance,
+            ));
+            self.actuator.send(ActuatorCmd::SetPowerMode(
+                PowerMode::SustainedPerformance,
                 false,
-            );
-            let _ = crate::platform::binder::set_power_mode(
-                crate::platform::binder::PowerMode::DeviceIdle,
-                true,
-            );
+            ));
+            self.actuator
+                .send(ActuatorCmd::SetPowerMode(PowerMode::DeviceIdle, true));
         }
         self.last.screen_awake = Some(screen_awake);
         self.last.battery_saver = Some(battery_saver);
@@ -121,26 +121,25 @@ impl Daemon {
         }
         self.last_fps_config = None;
         self.fps_meter.clear();
-        self.sync_dnd(crate::platform::binder::DndMode::All);
-        let _ = crate::platform::binder::set_wifi_low_latency_lock(false);
-        let _ = crate::platform::binder::set_statusbar_lock(false);
-        let _ = crate::platform::binder::set_high_touch_polling_rate(false);
+        self.clear_game_binder_sessions();
+        self.sync_dnd(DndMode::All);
+        self.actuator.send(ActuatorCmd::SetWifiLowLatency(false));
+        self.actuator.send(ActuatorCmd::SetStatusbarLock(false));
+        self.sync_touch_boost(false);
         self.sync_rotation(false);
         if self.applied_refresh_rate.is_some() && self.apply_refresh_rate(0) {
             self.applied_refresh_rate = None;
         }
-        let _ = crate::platform::binder::set_power_mode(
-            crate::platform::binder::PowerMode::ExpensiveRendering,
+        self.actuator.send(ActuatorCmd::SetPowerMode(
+            PowerMode::ExpensiveRendering,
             false,
-        );
-        let _ = crate::platform::binder::set_power_mode(
-            crate::platform::binder::PowerMode::SustainedPerformance,
+        ));
+        self.actuator.send(ActuatorCmd::SetPowerMode(
+            PowerMode::SustainedPerformance,
             false,
-        );
-        let _ = crate::platform::binder::set_power_mode(
-            crate::platform::binder::PowerMode::DeviceIdle,
-            false,
-        );
+        ));
+        self.actuator
+            .send(ActuatorCmd::SetPowerMode(PowerMode::DeviceIdle, false));
         if self.last.pkg.is_some() || self.last.pid.is_some() {
             let was_game = self
                 .last
@@ -149,7 +148,7 @@ impl Daemon {
                 .is_some_and(|p| self.cached_whitelist.contains(p));
             if was_game {
                 let last_p = self.last.pkg.as_deref().unwrap_or("");
-                broadcast_intent("dev.auriya.app.ACTION_GAME_EXIT", &[("pkg", last_p)]);
+                self.enqueue_broadcast("dev.auriya.app.ACTION_GAME_EXIT", &[("pkg", last_p)]);
             }
 
             self.vendor_lock.unlock_all();
@@ -179,6 +178,7 @@ impl Daemon {
         reason: &str,
     ) -> Result<()> {
         if self.last.pkg.as_deref() != Some(pkg) {
+            self.clear_game_binder_sessions();
             self.vendor_lock.unlock_all();
             self.restore_thermal_default();
             self.last_fps_config = None;
@@ -189,23 +189,21 @@ impl Daemon {
                     self.applied_refresh_rate = None;
                 }
             }
-            self.sync_dnd(crate::platform::binder::DndMode::All);
-            let _ = crate::platform::binder::set_wifi_low_latency_lock(false);
-            let _ = crate::platform::binder::set_statusbar_lock(false);
-            let _ = crate::platform::binder::set_high_touch_polling_rate(false);
+            self.sync_dnd(DndMode::All);
+            self.actuator.send(ActuatorCmd::SetWifiLowLatency(false));
+            self.actuator.send(ActuatorCmd::SetStatusbarLock(false));
+            self.sync_touch_boost(false);
             self.sync_rotation(false);
-            let _ = crate::platform::binder::set_power_mode(
-                crate::platform::binder::PowerMode::ExpensiveRendering,
+            self.actuator.send(ActuatorCmd::SetPowerMode(
+                PowerMode::ExpensiveRendering,
                 false,
-            );
-            let _ = crate::platform::binder::set_power_mode(
-                crate::platform::binder::PowerMode::SustainedPerformance,
+            ));
+            self.actuator.send(ActuatorCmd::SetPowerMode(
+                PowerMode::SustainedPerformance,
                 false,
-            );
-            let _ = crate::platform::binder::set_power_mode(
-                crate::platform::binder::PowerMode::DeviceIdle,
-                false,
-            );
+            ));
+            self.actuator
+                .send(ActuatorCmd::SetPowerMode(PowerMode::DeviceIdle, false));
 
             let was_game = self
                 .last
@@ -214,7 +212,7 @@ impl Daemon {
                 .is_some_and(|p| self.cached_whitelist.contains(p));
             if was_game {
                 let last_p = self.last.pkg.as_deref().unwrap_or("");
-                broadcast_intent("dev.auriya.app.ACTION_GAME_EXIT", &[("pkg", last_p)]);
+                self.enqueue_broadcast("dev.auriya.app.ACTION_GAME_EXIT", &[("pkg", last_p)]);
             }
 
             debug!(target: "auriya::daemon", "Foreground: {} ({})", pkg, reason);
@@ -223,97 +221,45 @@ impl Daemon {
         self.apply_default_profile(reason);
 
         self.apply_ceiling_for_state(None, None);
-        let fallback_pid = [pid.unwrap_or(0)];
-        let effective_pids: &[i32] = match (pids.is_empty(), pid) {
-            (false, _) => pids,
-            (true, Some(_)) => &fallback_pid[..],
-            (true, None) => &[],
-        };
-
-        match effective_pids {
-            [first, ..] => {
-                match crate::core::config::is_tamper_sensitive(pkg) {
-                    true => self.ebpf_detach_all().await,
-                    false => self.sync_ebpf_pids(effective_pids).await,
-                }
-                let primary_pid = Some(*first);
-                self.set_pid(primary_pid);
-                if let Some(mut f) = self
-                    .fas_controller
-                    .as_ref()
-                    .and_then(|fas| fas.try_lock().ok())
-                {
-                    f.set_package(pkg, primary_pid);
-                    let supported_rates = crate::platform::binder::query_binder_supported_rates();
-                    let max_allowed_hz = self.applied_refresh_rate.unwrap_or(0);
-                    let effective_rates = if max_allowed_hz > 0 {
-                        supported_rates
-                            .into_iter()
-                            .filter(|&r| r <= max_allowed_hz)
-                            .collect()
-                    } else {
-                        supported_rates
-                    };
-                    let effective_rates = match effective_rates.as_slice() {
-                        [] => vec![60],
-                        _ => effective_rates,
-                    };
-                    f.set_target_fps_config(crate::core::fas::buffer::TargetFps::Array(
-                        effective_rates,
-                    ));
-                }
-            }
-            [] => {
-                self.ebpf_detach_all().await;
-                if let Some(mut f) = self
-                    .fas_controller
-                    .as_ref()
-                    .and_then(|fas| fas.try_lock().ok())
-                {
-                    f.reset();
-                }
-                self.last_fps_config = None;
-                self.fps_meter.clear();
-                self.set_pid(None);
-            }
+        let primary_pid = pids.first().copied().or(pid);
+        // Never attach kernel eBPF uprobes to non-whitelisted UI/system apps:
+        // frequent uprobe attach/detach invokes kernel synchronize_rcu_expedited on app switches,
+        // and non-game FPS is already covered by SurfaceFlingerAIDL IFpsListener / sysfs.
+        self.ebpf_detach_all().await;
+        if let Some(mut f) = self
+            .fas_controller
+            .as_ref()
+            .and_then(|fas| fas.try_lock().ok())
+        {
+            f.reset();
         }
+        self.last_fps_config = None;
+        self.set_pid(primary_pid);
 
         self.last.pkg = Some(pkg.to_string());
         Ok(())
     }
 
     async fn monitor_app_frames(&mut self, _pkg: &str) -> Result<()> {
+        // Non-whitelisted apps stay on the user's configured default profile;
+        // never run FAS CPU/GPU boost or setpriority(-20) on regular UI apps.
+        let waking_from_powersave = self.last.profile_mode == Some(ProfileMode::Powersave);
         self.apply_default_profile("monitored app");
-
-        let fallback_fps = self.fps_meter.read().map(|r| r.fps);
-        let Some(fas_arc) = self.fas_controller.as_ref().map(Arc::clone) else {
-            return Ok(());
-        };
-
-        let fas_enabled = self
-            ._shared_settings
-            .read()
-            .map(|s| s.fas.enabled)
-            .unwrap_or(true);
-
-        if !fas_enabled {
-            if let Ok(mut f) = fas_arc.try_lock() {
-                f.drain_frames_with_fallback(fallback_fps);
+        if waking_from_powersave {
+            self.apply_ceiling_for_state(None, None);
+            if self.applied_refresh_rate == Some(60) && self.apply_refresh_rate(0) {
+                self.applied_refresh_rate = None;
             }
-            return Ok(());
+            self.actuator
+                .send(ActuatorCmd::SetPowerMode(PowerMode::DeviceIdle, false));
         }
 
-        let default_gov = self
-            .balance_governor
-            .read()
-            .ok()
-            .as_deref()
-            .map(String::from)
-            .unwrap_or_else(|| "schedutil".to_string());
-
-        let _ = self
-            .run_fas_tick(&fas_arc, _pkg, &default_gov, self.last.pid, false)
-            .await;
+        let fallback_fps = self.fps_meter.read().map(|r| r.fps);
+        if let Some(fas_arc) = self.fas_controller.as_ref()
+            && let Ok(mut f) = fas_arc.try_lock()
+        {
+            f.drain_frames_with_fallback(fallback_fps);
+        }
         Ok(())
     }
 
@@ -397,30 +343,46 @@ impl Daemon {
             };
             let app_name = pkg.rsplit('.').next().unwrap_or(pkg);
             let msg = format!("Auriya: Applied {} Profile ({})", mode_str, app_name);
-            let _ = crate::platform::binder::show_toast(&msg);
-            broadcast_intent(
+            self.actuator.send(ActuatorCmd::ShowToast(msg.clone()));
+            self.enqueue_broadcast(
                 "dev.auriya.app.ACTION_GAME_ENTER",
                 &[("pkg", pkg), ("mode", mode_str), ("message", &msg)],
             );
+
+            let game_mode = match target_mode {
+                ProfileMode::Performance | ProfileMode::Fast => GameMode::Performance,
+                ProfileMode::Powersave => GameMode::Battery,
+                ProfileMode::Balance => GameMode::Standard,
+            };
+            self.actuator.send(ActuatorCmd::SetGameMode {
+                pkg: pkg.to_string(),
+                mode: game_mode,
+            });
+            self.last_game_mode_pkg = Some(pkg.to_string());
         }
 
         if self.last.profile_mode != Some(target_mode) {
-            let gov_guard = self.balance_governor.read().ok();
-            let default_gov = gov_guard
-                .as_deref()
-                .map(|s| s.as_str())
-                .unwrap_or("schedutil");
+            let default_gov = self
+                .balance_governor
+                .read()
+                .ok()
+                .map(|s| s.clone())
+                .unwrap_or_else(|| "schedutil".to_string());
             let governor = game_cfg
                 .filter(|c| !c.cpu_governor.is_empty())
-                .map(|c| c.cpu_governor.as_str())
+                .map(|c| c.cpu_governor.clone())
                 .unwrap_or(default_gov);
-            let res = match target_mode {
+            let gov_for_task = governor.clone();
+            let res = tokio::task::spawn_blocking(move || match target_mode {
                 ProfileMode::Performance | ProfileMode::Fast => {
-                    profile::apply_performance_with_config(governor, enable_dnd, primary_pid)
+                    profile::apply_performance_with_config(&gov_for_task, enable_dnd, primary_pid)
                 }
-                ProfileMode::Balance => profile::apply_balance(governor),
+                ProfileMode::Balance => profile::apply_balance(&gov_for_task),
                 ProfileMode::Powersave => profile::apply_powersave(),
-            };
+            })
+            .await
+            .map_err(|e| anyhow::anyhow!("profile worker panicked: {e}"))
+            .and_then(|inner| inner);
 
             if let Err(e) = res {
                 error!(target: "auriya::profile", ?e, "Failed to apply {:?}", target_mode);
@@ -462,25 +424,35 @@ impl Daemon {
         let silence_vibrator = game_cfg.map(|c| c.silence_vibrator).unwrap_or(false);
         let freeze_rotation = game_cfg.map(|c| c.freeze_rotation).unwrap_or(false);
 
-        let _ = crate::platform::binder::set_wifi_low_latency_lock(wifi_lock);
-        let _ = crate::platform::binder::set_statusbar_lock(statusbar_lock);
-        let _ = crate::platform::binder::set_high_touch_polling_rate(touch_boost);
+        self.actuator
+            .send(ActuatorCmd::SetWifiLowLatency(wifi_lock));
+        self.actuator
+            .send(ActuatorCmd::SetStatusbarLock(statusbar_lock));
+        self.sync_touch_boost(touch_boost);
         if power_hal {
-            let _ = crate::platform::binder::set_power_mode(
-                crate::platform::binder::PowerMode::ExpensiveRendering,
+            self.actuator.send(ActuatorCmd::SetPowerMode(
+                PowerMode::ExpensiveRendering,
                 true,
-            );
-            let _ = crate::platform::binder::set_power_mode(
-                crate::platform::binder::PowerMode::SustainedPerformance,
+            ));
+            self.actuator.send(ActuatorCmd::SetPowerMode(
+                PowerMode::SustainedPerformance,
                 true,
-            );
+            ));
+            if let Some(p) = primary_pid
+                && self.adpf_session.as_ref().is_none_or(|(sid, _)| *sid != p)
+            {
+                let target_hz = rr.unwrap_or(60).max(30) as i64;
+                let target_ns = 1_000_000_000 / target_hz;
+                let uid = self.status_cache.focused_uid().unwrap_or(0);
+                if let Some(session) = PowerHintSession::create(p, uid, &[p], target_ns) {
+                    self.adpf_session = Some((p, session));
+                }
+            }
         }
-        let _ = crate::platform::binder::set_power_mode(
-            crate::platform::binder::PowerMode::DeviceIdle,
-            false,
-        );
+        self.actuator
+            .send(ActuatorCmd::SetPowerMode(PowerMode::DeviceIdle, false));
         if silence_vibrator {
-            let _ = crate::platform::binder::silence_vibrator();
+            self.actuator.send(ActuatorCmd::SilenceVibrator);
         }
         self.sync_rotation(freeze_rotation);
 
@@ -611,40 +583,81 @@ impl Daemon {
         }
     }
 
-    fn sync_dnd(&mut self, desired: crate::platform::binder::DndMode) {
+    fn clear_game_binder_sessions(&mut self) {
+        self.adpf_session = None;
+        if let Some(pkg) = self.last_game_mode_pkg.take() {
+            self.actuator.send(ActuatorCmd::SetGameMode {
+                pkg,
+                mode: GameMode::Standard,
+            });
+        }
+    }
+
+    fn enqueue_broadcast(&self, action: &str, extras: &[(&str, &str)]) {
+        self.actuator.send(ActuatorCmd::BroadcastIntent {
+            action: action.to_string(),
+            extras: extras
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect(),
+        });
+    }
+
+    fn sync_dnd(&mut self, desired: DndMode) {
         if self.last_dnd == Some(desired) {
             return;
         }
-        if let Err(e) = crate::platform::binder::apply_dnd(desired) {
-            tracing::warn!(target: "auriya::binder", "Failed to apply DnD {:?}: {}", desired, e);
-        }
+        self.actuator.send(ActuatorCmd::ApplyDnd(desired));
         self.last_dnd = Some(desired);
         debug!(target: "auriya::daemon", "DnD → {:?}", desired);
     }
 
+    fn sync_touch_boost(&mut self, desired: bool) {
+        if self.last_touch_boost == Some(desired) {
+            return;
+        }
+        self.actuator
+            .send(ActuatorCmd::SetHighTouchPolling(desired));
+        self.last_touch_boost = Some(desired);
+    }
+
     pub(crate) fn sync_rotation(&mut self, freeze_in_game: bool) {
+        use crate::daemon::engine::RotationState;
+
         let auto_rotation = self
             ._shared_settings
             .read()
             .map(|s| s.window.auto_rotation)
             .unwrap_or(false);
 
-        match (freeze_in_game, auto_rotation) {
-            (true, _) => {
-                let _ = crate::platform::binder::freeze_display_rotation(0, -1);
+        let desired = match (freeze_in_game, auto_rotation) {
+            (true, _) => RotationState::FreezeCurrent,
+            (false, false) => RotationState::FreezePortrait,
+            (false, true) => RotationState::Thaw,
+        };
+
+        if self.last_rotation_state == Some(desired) {
+            return;
+        }
+        self.last_rotation_state = Some(desired);
+
+        match desired {
+            RotationState::FreezeCurrent => {
+                self.actuator.send(ActuatorCmd::FreezeRotation {
+                    display_id: 0,
+                    rotation: -1,
+                });
             }
-            (false, false) => {
-                let _ = crate::platform::binder::freeze_display_rotation(0, 0);
+            RotationState::FreezePortrait => {
+                self.actuator.send(ActuatorCmd::FreezeRotation {
+                    display_id: 0,
+                    rotation: 0,
+                });
             }
-            (false, true) => {
-                let _ = crate::platform::binder::thaw_display_rotation(0);
+            RotationState::Thaw => {
+                self.actuator
+                    .send(ActuatorCmd::ThawRotation { display_id: 0 });
             }
         }
-    }
-}
-
-pub(crate) fn broadcast_intent(action: &str, extras: &[(&str, &str)]) {
-    if let Err(e) = crate::platform::binder::broadcast_intent(action, extras) {
-        tracing::debug!(target: "auriya::daemon", "Failed to broadcast intent via Binder: {:?}", e);
     }
 }
