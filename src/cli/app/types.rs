@@ -55,3 +55,22 @@ impl From<CliDndMode> for crate::platform::binder::DndMode {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum CliGameMode {
+    Standard,
+    Performance,
+    Battery,
+    Custom,
+}
+
+impl From<CliGameMode> for crate::platform::binder::GameMode {
+    fn from(mode: CliGameMode) -> Self {
+        match mode {
+            CliGameMode::Standard => Self::Standard,
+            CliGameMode::Performance => Self::Performance,
+            CliGameMode::Battery => Self::Battery,
+            CliGameMode::Custom => Self::Custom,
+        }
+    }
+}

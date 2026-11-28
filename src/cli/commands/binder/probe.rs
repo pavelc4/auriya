@@ -126,6 +126,33 @@ pub fn handle_probe() -> Result<()> {
         }
     );
 
+    match crate::platform::binder::get_active_display_refresh_rate() {
+        hz if hz > 0.0 => println!("  Active Refresh Rate:        {hz:.1} Hz"),
+        _ => println!("  Active Refresh Rate:        N/A"),
+    }
+
+    match crate::platform::binder::PowerHintSession::preferred_rate_ns() {
+        Some(ns) => println!(
+            "  ADPF HintSession Rate:      {:.2} ms",
+            ns as f64 / 1_000_000.0
+        ),
+        None => println!("  ADPF HintSession Rate:      Unsupported"),
+    }
+
+    if let Some(thermal) = crate::platform::binder::query_thermal_hal_temperatures() {
+        let fmt = |t: Option<f32>| match t {
+            Some(v) => format!("{v:.1}C"),
+            None => "N/A".to_string(),
+        };
+        println!(
+            "  Thermal HAL:                severity={:?} cpu={} gpu={} skin={}",
+            thermal.throttling,
+            fmt(thermal.cpu_temp_c),
+            fmt(thermal.gpu_temp_c),
+            fmt(thermal.skin_temp_c),
+        );
+    }
+
     #[cfg(target_os = "android")]
     {
         if rsbinder::ProcessState::is_initialized() {
@@ -135,11 +162,15 @@ pub fn handle_probe() -> Result<()> {
                 "activity",
                 "activity_task",
                 "display",
+                "SurfaceFlingerAIDL",
+                "game",
                 "statusbar",
                 "window",
                 "wifi",
                 "thermalservice",
                 "android.hardware.power.IPower/default",
+                "android.hardware.thermal.IThermal/default",
+                "android.hardware.memtrack.IMemtrack/default",
                 "android.hardware.vibrator.IVibrator/default",
                 "vendor.lineage.touch.IHighTouchPollingRate/default",
             ] {

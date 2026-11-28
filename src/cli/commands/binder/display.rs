@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 
+#[cfg(target_os = "android")]
 use super::util::read_system_setting;
 use crate::cli::app::CliDndMode;
 use crate::platform::binder::{apply_dnd, apply_refresh_rate};

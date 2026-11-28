@@ -1,14 +1,12 @@
+use super::app::commands::ThermalAction;
 use super::app::{Cli, Commands};
 use super::client::IpcClient;
-use super::commands;
-use super::output;
+use super::commands::{self, GameUpdateArgs};
 use crate::Result;
 use crate::common::SOCKET_PATH;
 use anyhow::bail;
-use std::time::Instant;
 
 pub async fn execute(cli: Cli) -> Result<()> {
-    let start_time = Instant::now();
     let socket = cli.socket.as_deref().unwrap_or(SOCKET_PATH);
     let client = IpcClient::with_path(socket);
 
@@ -16,13 +14,7 @@ pub async fn execute(cli: Cli) -> Result<()> {
         bail!("Daemon is not running");
     }
 
-    let is_streaming = is_streaming_command(&cli.command);
-
     dispatch(cli.command, &client).await?;
-
-    if !is_streaming {
-        output::print_execution_time(start_time.elapsed());
-    }
 
     let _ = std::io::Write::flush(&mut std::io::stdout());
 
@@ -35,17 +27,12 @@ fn requires_daemon(cmd: &Commands) -> bool {
         Commands::Restart
             | Commands::Status
             | Commands::Info
+            | Commands::Doctor
+            | Commands::Fg
+            | Commands::Thermal { .. }
+            | Commands::Config { .. }
             | Commands::Log { .. }
             | Commands::Binder { .. }
-    )
-}
-
-fn is_streaming_command(cmd: &Commands) -> bool {
-    matches!(
-        cmd,
-        Commands::Monitor { .. }
-            | Commands::Log { follow: true, .. }
-            | Commands::Stats { stream: true, .. }
     )
 }
 
@@ -62,6 +49,9 @@ async fn dispatch(command: Commands, client: &IpcClient) -> Result<()> {
 
         // Diagnostics & Telemetry
         Commands::Info => commands::handle_info(client).await?,
+        Commands::Doctor => commands::handle_doctor(client).await?,
+        Commands::Fg => commands::handle_fg()?,
+        Commands::Config { action } => commands::handle_config(action)?,
         Commands::Stats {
             json,
             stream,
@@ -86,12 +76,41 @@ async fn dispatch(command: Commands, client: &IpcClient) -> Result<()> {
 
         // Tuning & Profiles
         Commands::SetProfile { mode } => commands::handle_set_profile(client, mode).await?,
+        Commands::SetGovernor { governor } => {
+            commands::handle_set_governor(client, &governor).await?;
+        }
         Commands::SetFps { fps } => commands::handle_set_fps(client, fps).await?,
         Commands::GetFps => commands::handle_get_fps(client).await?,
         Commands::AddGame { package } => commands::handle_add_game(client, &package).await?,
+        Commands::UpdateGame {
+            package,
+            mode,
+            fps,
+            fps_array,
+            refresh_rate,
+            governor,
+            dnd,
+        } => {
+            commands::handle_update_game(
+                client,
+                GameUpdateArgs {
+                    package: &package,
+                    mode,
+                    fps,
+                    fps_array: fps_array.as_deref(),
+                    refresh_rate,
+                    governor: governor.as_deref(),
+                    dnd,
+                },
+            )
+            .await?;
+        }
         Commands::RemoveGame { package } => commands::handle_remove_game(client, &package).await?,
         Commands::ListGames => commands::handle_list_games(client).await?,
         Commands::Walt { action } => commands::handle_walt(client, action).await?,
+        Commands::Thermal { action } => {
+            commands::handle_thermal(action.unwrap_or(ThermalAction::Status))?;
+        }
 
         // Developer & Debug
         Commands::SetLog { level } => commands::handle_set_log(client, level).await?,

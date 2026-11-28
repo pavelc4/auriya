@@ -5,7 +5,10 @@ mod executor;
 pub mod output;
 
 use crate::Result;
-pub use app::{BinderCommands, Cli, CliDndMode, Commands, LogLevel, ProfileMode};
+pub use app::{
+    BinderCommands, Cli, CliDndMode, CliGameMode, Commands, ConfigAction, LogLevel, ProfileMode,
+    ThermalAction,
+};
 
 pub async fn run() -> Result<()> {
     setup_cli_panic_hook();

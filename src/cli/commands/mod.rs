@@ -7,6 +7,7 @@ pub mod monitor;
 pub mod restart;
 pub mod stats;
 pub mod status;
+pub mod tools;
 pub mod tuning;
 
 pub use binder::handle_binder;
@@ -20,7 +21,8 @@ pub use monitor::handle_monitor;
 pub use restart::handle_restart;
 pub use stats::handle_stats;
 pub use status::handle_status;
+pub use tools::{handle_config, handle_doctor, handle_fg, handle_thermal};
 pub use tuning::{
-    handle_add_game, handle_get_fps, handle_list_games, handle_remove_game, handle_set_fps,
-    handle_set_profile, handle_walt,
+    GameUpdateArgs, handle_add_game, handle_get_fps, handle_list_games, handle_remove_game,
+    handle_set_fps, handle_set_governor, handle_set_profile, handle_update_game, handle_walt,
 };

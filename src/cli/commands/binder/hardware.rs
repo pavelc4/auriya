@@ -5,8 +5,8 @@ use anyhow::Result;
 /// Manage Android PowerHAL modes and performance boosts.
 pub fn handle_power(action: &str, name: Option<&str>, value: Option<&str>) -> Result<()> {
     use crate::platform::binder::{
-        PowerBoost, PowerMode, is_power_boost_supported, is_power_mode_supported, set_power_boost,
-        set_power_mode,
+        PowerBoost, PowerHintSession, PowerMode, is_power_boost_supported, is_power_mode_supported,
+        set_power_boost, set_power_mode,
     };
 
     match action {
@@ -60,6 +60,13 @@ pub fn handle_power(action: &str, name: Option<&str>, value: Option<&str>) -> Re
                     "Unsupported"
                 }
             );
+            match PowerHintSession::preferred_rate_ns() {
+                Some(ns) => println!(
+                    "  ADPF Preferred Rate:          {:.2} ms ({ns} ns)",
+                    ns as f64 / 1_000_000.0
+                ),
+                None => println!("  ADPF Preferred Rate:          Unsupported"),
+            }
         }
         "mode" => {
             let mode_name = name.unwrap_or("expensive").to_lowercase();

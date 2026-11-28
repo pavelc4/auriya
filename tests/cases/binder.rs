@@ -85,9 +85,64 @@ fn test_get_process_package() {
     assert_eq!(auriya::platform::procfs::get_process_package(-1), None);
 }
 
+#[test]
+fn test_cli_binder_clap_parsing_new_hal_commands() {
+    use auriya::cli::{BinderCommands, Cli, CliGameMode, Commands};
+    use clap::Parser;
+
+    assert!(Cli::try_parse_from(["auriyactl", "binder", "test"]).is_err());
+
+    let parsed = Cli::try_parse_from(["auriyactl", "binder", "display"]).unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Binder {
+            command: BinderCommands::Display
+        }
+    ));
+
+    let parsed = Cli::try_parse_from(["auriyactl", "binder", "thermal"]).unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Binder {
+            command: BinderCommands::Thermal
+        }
+    ));
+
+    let parsed = Cli::try_parse_from(["auriyactl", "binder", "memtrack", "4242"]).unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Binder {
+            command: BinderCommands::Memtrack { pid: Some(4242) }
+        }
+    ));
+
+    let parsed = Cli::try_parse_from([
+        "auriyactl",
+        "binder",
+        "game",
+        "scale",
+        "com.example.game",
+        "0.75",
+        "--mode",
+        "battery",
+    ])
+    .unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Binder {
+            command: BinderCommands::Game {
+                action,
+                package,
+                value: Some(val),
+                mode: CliGameMode::Battery,
+            }
+        } if action == "scale" && package == "com.example.game" && val == "0.75"
+    ));
+}
+
 #[tokio::test]
 async fn test_cli_binder_commands() {
-    use auriya::cli::{BinderCommands, CliDndMode};
+    use auriya::cli::{BinderCommands, CliDndMode, CliGameMode};
 
     assert_eq!(
         auriya::platform::binder::DndMode::from(CliDndMode::Priority),
@@ -97,11 +152,60 @@ async fn test_cli_binder_commands() {
         auriya::platform::binder::DndMode::from(CliDndMode::All),
         auriya::platform::binder::DndMode::All
     );
+    assert_eq!(
+        auriya::platform::binder::GameMode::from(CliGameMode::Performance),
+        auriya::platform::binder::GameMode::Performance
+    );
 
     assert!(
         auriya::cli::commands::binder::handle_binder(BinderCommands::Probe)
             .await
             .is_ok()
+    );
+    assert!(
+        auriya::cli::commands::binder::handle_binder(BinderCommands::Display)
+            .await
+            .is_ok()
+    );
+    assert!(
+        auriya::cli::commands::binder::handle_binder(BinderCommands::Thermal)
+            .await
+            .is_ok()
+    );
+    assert!(
+        auriya::cli::commands::binder::handle_binder(BinderCommands::Memtrack { pid: Some(1234) })
+            .await
+            .is_ok()
+    );
+    assert!(
+        auriya::cli::commands::binder::handle_binder(BinderCommands::Game {
+            action: "get".to_string(),
+            package: "com.example.game".to_string(),
+            value: None,
+            mode: CliGameMode::Performance,
+        })
+        .await
+        .is_ok()
+    );
+    assert!(
+        auriya::cli::commands::binder::handle_binder(BinderCommands::Game {
+            action: "set".to_string(),
+            package: "com.example.game".to_string(),
+            value: Some("performance".to_string()),
+            mode: CliGameMode::Performance,
+        })
+        .await
+        .is_ok()
+    );
+    assert!(
+        auriya::cli::commands::binder::handle_binder(BinderCommands::Game {
+            action: "scale".to_string(),
+            package: "com.example.game".to_string(),
+            value: Some("0.8".to_string()),
+            mode: CliGameMode::Performance,
+        })
+        .await
+        .is_ok()
     );
     assert!(
         auriya::cli::commands::binder::handle_binder(BinderCommands::Dnd {
@@ -117,11 +221,6 @@ async fn test_cli_binder_commands() {
     );
     assert!(
         auriya::cli::commands::binder::handle_binder(BinderCommands::Rate { hz: 0 })
-            .await
-            .is_ok()
-    );
-    assert!(
-        auriya::cli::commands::binder::handle_binder(BinderCommands::Test)
             .await
             .is_ok()
     );

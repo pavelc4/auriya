@@ -1,11 +1,11 @@
 //! Handler for Native Android Binder CLI commands and diagnostics.
 
 pub mod display;
+pub mod hal;
 pub mod hardware;
 pub mod notify;
 pub mod probe;
 pub mod system;
-pub mod test;
 pub mod util;
 
 use anyhow::Result;
@@ -16,7 +16,15 @@ use crate::cli::app::BinderCommands;
 pub async fn handle_binder(cmd: BinderCommands) -> Result<()> {
     match cmd {
         BinderCommands::Probe => probe::handle_probe(),
-        BinderCommands::Test => test::handle_test(),
+        BinderCommands::Display => hal::handle_display(),
+        BinderCommands::Thermal => hal::handle_thermal(),
+        BinderCommands::Memtrack { pid } => hal::handle_memtrack(pid),
+        BinderCommands::Game {
+            action,
+            package,
+            value,
+            mode,
+        } => hal::handle_game(&action, &package, value.as_deref(), mode),
         BinderCommands::Dnd { mode } => display::handle_dnd(mode),
         BinderCommands::Rate { hz } => display::handle_rate(hz),
         BinderCommands::Wifi { action } => system::handle_wifi(action),

@@ -5,6 +5,7 @@ mod blacklist;
 mod bottleneck;
 mod buffer;
 mod ceiling;
+mod cli;
 mod concurrency;
 mod context;
 mod cpu;

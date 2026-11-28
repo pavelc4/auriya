@@ -1,4 +1,4 @@
-use super::types::{CliDndMode, LogLevel, ProfileMode};
+use super::types::{CliDndMode, CliGameMode, LogLevel, ProfileMode};
 use clap::{Subcommand, ValueEnum};
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,12 +10,60 @@ pub enum WaltAction {
 }
 
 #[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+pub enum ThermalAction {
+    #[command(about = "Show Thermal HAL temperatures, throttling severity, and sconfig state")]
+    Status,
+    #[command(
+        about = "Apply a Xiaomi sconfig thermal preset (class0, extreme, dynamic, incalls, thermal20)"
+    )]
+    Preset {
+        #[arg(help = "Preset name or raw sconfig index")]
+        name: String,
+    },
+    #[command(about = "Restore persisted ROM stock thermal default")]
+    Restore,
+}
+
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigAction {
+    Show,
+    Validate,
+    Path,
+}
+
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
 pub enum BinderCommands {
     #[command(about = "Probe servicemanager and core Android Binder services")]
     Probe,
 
-    #[command(about = "Run end-to-end automated Binder self-test")]
-    Test,
+    #[command(about = "Inspect active refresh rate and physical modes via SurfaceFlingerAIDL")]
+    Display,
+
+    #[command(about = "Query VINTF Stable AIDL Thermal HAL temperatures and throttling severity")]
+    Thermal,
+
+    #[command(about = "Query per-PID GPU/VRAM memory via Stable AIDL Memtrack HAL")]
+    Memtrack {
+        #[arg(help = "Target PID (defaults to current foreground app PID)")]
+        pid: Option<i32>,
+    },
+
+    #[command(about = "Query or set Android GameManager mode and resolution scaling")]
+    Game {
+        #[arg(help = "Sub-action: get, set, or scale")]
+        action: String,
+        #[arg(help = "Android application package name")]
+        package: String,
+        #[arg(help = "Game mode (standard, performance, battery, custom) or scale (0.3..=1.0)")]
+        value: Option<String>,
+        #[arg(
+            long,
+            value_enum,
+            default_value = "performance",
+            help = "Game mode slot used when updating resolution scale"
+        )]
+        mode: CliGameMode,
+    },
 
     #[command(about = "Set Do Not Disturb mode via Binder actuator")]
     Dnd {
@@ -139,6 +187,13 @@ pub enum Commands {
     },
 
     #[command(subcommand_help_heading = "Tuning & Profiles")]
+    #[command(about = "Set default/active CPU frequency governor")]
+    SetGovernor {
+        #[arg(help = "Governor name (e.g. schedutil, walt, performance)")]
+        governor: String,
+    },
+
+    #[command(subcommand_help_heading = "Tuning & Profiles")]
     #[command(about = "Set target FPS dynamically")]
     SetFps {
         #[arg(help = "Target frames per second")]
@@ -154,6 +209,25 @@ pub enum Commands {
     AddGame {
         #[arg(help = "Android application package name")]
         package: String,
+    },
+
+    #[command(subcommand_help_heading = "Tuning & Profiles")]
+    #[command(about = "Update per-game profile tuning fields in gamelist")]
+    UpdateGame {
+        #[arg(help = "Android application package name")]
+        package: String,
+        #[arg(long, value_enum, help = "Target profile mode")]
+        mode: Option<ProfileMode>,
+        #[arg(long, help = "Single target FPS (e.g. 60, 90, 120)")]
+        fps: Option<u32>,
+        #[arg(long, help = "Comma-separated adaptive FPS targets (e.g. 60,90,120)")]
+        fps_array: Option<String>,
+        #[arg(long, help = "Display refresh rate override in Hz")]
+        refresh_rate: Option<u32>,
+        #[arg(long, help = "CPU governor override")]
+        governor: Option<String>,
+        #[arg(long, help = "Enable or disable Do Not Disturb (true/false)")]
+        dnd: Option<bool>,
     },
 
     #[command(subcommand_help_heading = "Tuning & Profiles")]
@@ -176,6 +250,34 @@ pub enum Commands {
             help = "Action: status, on, off, auto"
         )]
         action: WaltAction,
+    },
+
+    #[command(subcommand_help_heading = "Tuning & Profiles")]
+    #[command(about = "Inspect Thermal HAL or apply/restore Xiaomi sconfig thermal preset")]
+    Thermal {
+        #[command(subcommand)]
+        action: Option<ThermalAction>,
+    },
+
+    #[command(subcommand_help_heading = "Diagnostics & Telemetry")]
+    #[command(about = "Run one-shot health check across daemon, Binder, HALs, eBPF, and config")]
+    Doctor,
+
+    #[command(subcommand_help_heading = "Diagnostics & Telemetry")]
+    #[command(
+        about = "Inspect currently focused foreground app, whitelist, GameMode, and GPU VRAM"
+    )]
+    Fg,
+
+    #[command(subcommand_help_heading = "Diagnostics & Telemetry")]
+    #[command(about = "Inspect or validate settings.toml and gamelist.toml")]
+    Config {
+        #[arg(
+            value_enum,
+            default_value = "show",
+            help = "Action: show, validate, path"
+        )]
+        action: ConfigAction,
     },
 
     #[command(subcommand_help_heading = "Diagnostics & Telemetry")]
