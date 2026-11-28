@@ -3,6 +3,7 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 
 use auriya::core::alloc::StackAllocator;
 use auriya::core::fas::buffer::{FrameBuffer, TargetFps};
+use auriya::core::fps::sysfs::parse_sysfs_fps;
 use auriya::core::telemetry::cpu::CpuCollector;
 use std::time::Duration;
 
@@ -56,6 +57,7 @@ fn test_frame_buffer_hot_path_zero_heap_allocations() {
 
     let mut last_total = 0.0f32;
     let mut last_cores = 0usize;
+    let mut last_fps = None;
     for i in 0..1000 {
         let scratch = StackAllocator::<1024>::new();
         let mut core_loads = Vec::with_capacity_in(16, &scratch);
@@ -66,12 +68,18 @@ fn test_frame_buffer_hot_path_zero_heap_allocations() {
         };
         last_total = collector.compute_loads_from_str(sample, &mut core_loads);
         last_cores = core_loads.len();
+        let fps_line = match i % 3 {
+            0 => "120.0\n",
+            1 => "fps: 117.7 duration:1000000 frame_count:118",
+            _ => "FPS: 59.8",
+        };
+        last_fps = parse_sysfs_fps(fps_line);
     }
 
     let stats = dhat::HeapStats::get();
     let total_blocks_delta = stats.total_blocks - baseline.total_blocks;
     println!(
-        "\n--- DHAT ZERO-ALLOCATION REPORT ---\nBaseline total_blocks: {} (curr_bytes: {})\nAfter 1000 frames + 1000 /proc/stat ticks total_blocks: {} (curr_bytes: {})\nDelta: {} blocks, {} bytes\n-----------------------------------",
+        "\nDHAT Zero-Allocation Report\nBaseline total_blocks: {} (curr_bytes: {})\nAfter 1000 frames + 1000 /proc/stat + 1000 sysfs FPS ticks total_blocks: {} (curr_bytes: {})\nDelta: {} blocks, {} bytes",
         baseline.total_blocks,
         baseline.curr_bytes,
         stats.total_blocks,
@@ -81,6 +89,7 @@ fn test_frame_buffer_hot_path_zero_heap_allocations() {
     );
     assert_eq!(last_cores, 8);
     assert!((last_total - 70.0).abs() < 0.01);
+    assert_eq!(last_fps, Some(120.0));
     assert_eq!(
         total_blocks_delta, 0,
         "Steady-state FrameBuffer::push and StackAllocator /proc/stat parsing must perform zero heap allocations"
