@@ -127,7 +127,8 @@ fn handle_cmd(probe: &mut FrameProbe, seen_pids: &mut HashSet<i32>, cmd: Cmd) {
             match &res {
                 Ok(()) => tracing::debug!(
                     target: "auriya::ebpf",
-                    "eBPF attach to pid {pid} succeeded (currently attached: {})",
+                    "eBPF attach to pid {pid} succeeded (symbol: {}, currently attached: {})",
+                    probe.attached_symbol(pid).unwrap_or("unknown"),
                     probe.attached()
                 ),
                 Err(e) => tracing::warn!(
@@ -140,11 +141,23 @@ fn handle_cmd(probe: &mut FrameProbe, seen_pids: &mut HashSet<i32>, cmd: Cmd) {
         }
         Cmd::Detach(pid, reply) => {
             seen_pids.remove(&pid);
+            // Counters vanish with the program, so read them before detaching.
+            let stats = probe.kernel_stats(pid).ok().flatten();
+            if let Some(s) = stats.filter(|s| s.has_anomalies()) {
+                tracing::warn!(
+                    target: "auriya::ebpf",
+                    "eBPF kernel anomalies for pid {pid}: submitted={} ring_drops={} arg_read_fails={}",
+                    s.submitted,
+                    s.ring_drops,
+                    s.arg_read_fails
+                );
+            }
             let res = probe.detach(pid).map_err(|e| anyhow!("detach({pid}): {e}"));
             tracing::debug!(
                 target: "auriya::ebpf",
-                "eBPF detach from pid {pid}: res={:?} (currently attached: {})",
+                "eBPF detach from pid {pid}: res={:?} submitted={} (currently attached: {})",
                 res.as_ref().ok(),
+                stats.map_or(0, |s| s.submitted),
                 probe.attached()
             );
             let _ = reply.send(res);

@@ -47,6 +47,7 @@ fn test_dmesg_flags_alignment() {
         LogFlag::Warn,
         LogFlag::Fail,
         LogFlag::Debug,
+        LogFlag::Kala,
     ];
 
     let mut pipe_positions = Vec::new();
@@ -71,6 +72,37 @@ fn test_dmesg_flags_alignment() {
     for pos in pipe_positions {
         assert_eq!(pos, first);
     }
+}
+
+#[test]
+fn test_kala_target_gets_own_flag_but_keeps_severity() {
+    use tracing::Level;
+
+    let kala_target = "kala_ebpf::probe";
+    assert_eq!(
+        LogFlag::from_tracing_level(&Level::INFO, kala_target),
+        LogFlag::Kala
+    );
+    assert_eq!(
+        LogFlag::from_tracing_level(&Level::DEBUG, kala_target),
+        LogFlag::Kala
+    );
+    assert_eq!(
+        LogFlag::from_tracing_level(&Level::TRACE, kala_target),
+        LogFlag::Kala
+    );
+    assert_eq!(
+        LogFlag::from_tracing_level(&Level::WARN, kala_target),
+        LogFlag::Warn
+    );
+    assert_eq!(
+        LogFlag::from_tracing_level(&Level::ERROR, kala_target),
+        LogFlag::Fail
+    );
+    assert_eq!(
+        LogFlag::from_tracing_level(&Level::DEBUG, "auriya::ebpf"),
+        LogFlag::Debug
+    );
 }
 
 #[test]

@@ -16,6 +16,7 @@ use crate::platform::binder::{
     BinderClient, get_active_display_refresh_rate, get_game_mode, query_process_gpu_memory,
     query_thermal_hal_temperatures,
 };
+use crate::platform::info::ebpf::kala_support_detail;
 use crate::platform::thermal::sconfig::{self, ThermalPreset};
 
 /// Run one-shot health checks across daemon IPC, Binder, HALs, eBPF, config, and crash logs.
@@ -84,9 +85,11 @@ pub async fn handle_doctor(client: &IpcClient) -> Result<()> {
     }
 
     // 4. eBPF probe
-    match kala_ebpf::FrameProbe::new() {
-        Ok(_) => report("OK", "eBPF Probe", "ready"),
-        Err(e) => report("WARN", "eBPF Probe", &format!("fallback active ({e})")),
+    let support = kala_ebpf::check_support();
+    let detail = kala_support_detail(&support);
+    match support.is_supported() {
+        true => report("OK", "eBPF Probe", &detail),
+        false => report("WARN", "eBPF Probe", &format!("fallback active ({detail})")),
     }
 
     // 5. Config validation

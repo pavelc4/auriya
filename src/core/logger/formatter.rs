@@ -8,6 +8,8 @@ pub enum LogFlag {
     Warn,
     Fail,
     Debug,
+    /// Informational and debug events emitted by the `kala-ebpf` crate.
+    Kala,
 }
 
 impl LogFlag {
@@ -20,6 +22,7 @@ impl LogFlag {
             Self::Warn => "WARN  ",
             Self::Fail => "FAIL  ",
             Self::Debug => "DEBUG ",
+            Self::Kala => "KALA  ",
         }
     }
 
@@ -35,9 +38,13 @@ impl LogFlag {
             return Self::Pass;
         }
 
+        // Warnings and errors from kala keep their severity flag so they
+        // stay greppable next to Auriya's own failures.
+        let from_kala = target.starts_with("kala_ebpf");
         match *level {
             tracing::Level::ERROR => Self::Fail,
             tracing::Level::WARN => Self::Warn,
+            _ if from_kala => Self::Kala,
             tracing::Level::INFO => Self::Status,
             tracing::Level::DEBUG | tracing::Level::TRACE => Self::Debug,
         }

@@ -35,9 +35,11 @@ pub fn collect_ebpf(daemon_fps_source: Option<&str>) -> EbpfDiagnostics {
     let kala_probe = if daemon_fps_source == Some("ebpf") {
         "Supported & Ready (Active in daemon)".to_string()
     } else {
-        match kala_ebpf::FrameProbe::new() {
-            Ok(_) => "Supported & Ready".to_string(),
-            Err(e) => format!("Unavailable ({e})"),
+        let report = kala_ebpf::check_support();
+        let detail = kala_support_detail(&report);
+        match report.is_supported() {
+            true => format!("Supported & Ready ({detail})"),
+            false => format!("Unavailable ({detail})"),
         }
     };
 
@@ -55,6 +57,27 @@ pub fn collect_ebpf(daemon_fps_source: Option<&str>) -> EbpfDiagnostics {
         kala_probe,
         active_engine,
     }
+}
+
+/// One-line summary of a kala preflight report that names every failed stage,
+/// so `doctor` and `info` show why the eBPF frame source is unavailable.
+pub fn kala_support_detail(report: &kala_ebpf::SupportReport) -> String {
+    let stage = |ok: bool, error: &Option<String>| match (ok, error) {
+        (true, _) => "ok".to_string(),
+        (false, Some(e)) => format!("fail ({e})"),
+        (false, None) => "fail".to_string(),
+    };
+    let mut detail = format!(
+        "kernel_bpf={} uprobe={} libgui_symbols={}",
+        stage(report.kernel_bpf_ok, &report.kernel_error),
+        stage(report.uprobe_attach_ok, &report.attach_error),
+        report.dynamic_symbol_count,
+    );
+    if let Some(top) = &report.top_symbol {
+        detail.push_str(" top=");
+        detail.push_str(top);
+    }
+    detail
 }
 
 fn is_bpf_mounted() -> bool {
