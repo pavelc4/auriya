@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.R
+import dev.auriya.app.data.AppPrefs
 import dev.auriya.app.data.DarkThemeMode
 import dev.auriya.app.data.NavMode
 import dev.auriya.app.data.NavType
@@ -66,6 +67,9 @@ fun SettingsScreen(
     var activeSubScreen by remember { mutableStateOf(SettingsSubScreen.NONE) }
     var showThermalDefaultSheet by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
+    var showSupportSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val appPrefs = remember(context) { AppPrefs.getInstance(context) }
 
     val thermalAvailable by viewModel.thermalAvailable.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -74,6 +78,21 @@ fun SettingsScreen(
         OtaUpdateBottomSheet(
             onDismiss = { showUpdateSheet = false },
             forceCheck = true,
+            onOpenSupport = { showSupportSheet = true },
+        )
+    }
+
+    if (showSupportSheet) {
+        SupportReminderBottomSheet(
+            onSupportClicked = {
+                appPrefs.dismissSupportPromptForever()
+                showSupportSheet = false
+            },
+            onSnooze = { showSupportSheet = false },
+            onDismissForever = {
+                appPrefs.dismissSupportPromptForever()
+                showSupportSheet = false
+            },
         )
     }
 

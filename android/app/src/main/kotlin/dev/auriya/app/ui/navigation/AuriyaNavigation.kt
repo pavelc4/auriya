@@ -49,6 +49,7 @@ import dev.auriya.app.ui.settings.AppearanceScreen
 import dev.auriya.app.ui.settings.LanguageScreen
 import dev.auriya.app.ui.settings.SettingsScreen
 import dev.auriya.app.ui.setup.SetupScreen
+import dev.auriya.app.ui.update.OtaSheetMode
 import dev.auriya.app.ui.update.OtaUpdateBottomSheet
 import dev.auriya.app.viewmodel.ThemeViewModel
 import dev.auriya.app.viewmodel.UiViewModel
@@ -168,10 +169,15 @@ fun AuriyaNavigation(
 
                     delay(1_400L)
                     val otaNow = System.currentTimeMillis()
-                    if (appPrefs.shouldAutoCheckOta(otaNow, AUTO_UPDATE_COOLDOWN_MS)) {
-                        val result = updateManager.checkForUpdates(force = false)
-                        if (result is OtaSheetState.Available && !appPrefs.isUpdateTagSnoozed(result.release.tagName)) {
-                            startupAvailableUpdate = result
+                    if (!appPrefs.isOtaSnoozed(otaNow)) {
+                        val available =
+                            if (appPrefs.shouldAutoCheckOta(otaNow, AUTO_UPDATE_COOLDOWN_MS)) {
+                                updateManager.checkForUpdates(force = false) as? OtaSheetState.Available
+                            } else {
+                                updateManager.evaluateCachedRelease()
+                            }
+                        if (available != null) {
+                            startupAvailableUpdate = available
                             return@LaunchedEffect
                         }
                     }
@@ -187,6 +193,7 @@ fun AuriyaNavigation(
                 startupAvailableUpdate?.let { available ->
                     OtaUpdateBottomSheet(
                         initialAvailable = available,
+                        mode = OtaSheetMode.UPDATE_PROMPT,
                         onDismiss = { startupAvailableUpdate = null },
                     )
                 }

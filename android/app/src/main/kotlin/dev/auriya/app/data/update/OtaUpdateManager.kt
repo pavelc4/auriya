@@ -21,7 +21,8 @@ private const val OTA_TEMP_ZIP = "/data/local/tmp/auriya-ota.zip"
 private const val OTA_STATUS_FILE = "/data/local/tmp/auriya-ota.status"
 private const val OTA_LOG_FILE = "/data/local/tmp/auriya-ota.log"
 private const val MEMORY_CACHE_TTL_MS = 15L * 60L * 1000L
-const val AUTO_UPDATE_COOLDOWN_MS = 6L * 60L * 60L * 1000L
+const val AUTO_UPDATE_COOLDOWN_MS = 2L * 60L * 60L * 1000L
+const val OTA_SNOOZE_DURATION_MS = 24L * 60L * 60L * 1000L
 
 sealed interface OtaSheetState {
     data object Checking : OtaSheetState
@@ -40,6 +41,7 @@ sealed interface OtaSheetState {
         val primaryTarget: OtaTarget,
         val secondaryApk: ReleaseAsset?,
         val errorMessage: String? = null,
+        val isPreview: Boolean = false,
     ) : OtaSheetState
 
     data class Downloading(
@@ -99,8 +101,8 @@ class OtaUpdateManager private constructor(
                 return@withContext mapReleaseToState(cached, installed, hasRoot)
             }
 
-            val release =
-                fetchLatestRelease().getOrElse { err ->
+            val (release, rawJson) =
+                fetchLatestReleaseWithRaw().getOrElse { err ->
                     return@withContext OtaSheetState.CheckFailed(
                         err.message ?: "Unable to check GitHub Releases",
                     )
@@ -109,8 +111,72 @@ class OtaUpdateManager private constructor(
             cachedRelease = release
             cachedAtMs = now
             prefs.setLastUpdateCheckMs(now)
-            mapReleaseToState(release, installed, hasRoot)
+            val mapped = mapReleaseToState(release, installed, hasRoot)
+            if (mapped is OtaSheetState.Available) {
+                prefs.saveCachedReleaseJson(rawJson)
+            } else {
+                prefs.clearCachedReleaseJson()
+            }
+            mapped
         }
+
+    suspend fun evaluateCachedRelease(): OtaSheetState.Available? =
+        withContext(Dispatchers.IO) {
+            val raw = prefs.readCachedReleaseJson()
+            if (raw.isBlank()) return@withContext null
+            val release = parseGithubReleaseJson(raw) ?: parseFallbackUpdateJson(raw) ?: return@withContext null
+            val installed = readInstalledVersion(allowRootPrompt = false)
+            val state = mapReleaseToState(release, installed, RootShell.hasCachedRoot())
+            if (state is OtaSheetState.Available) {
+                state
+            } else {
+                prefs.clearCachedReleaseJson()
+                null
+            }
+        }
+
+    fun createPreviewAvailableState(hasRoot: Boolean): OtaSheetState.Available {
+        val installed = readInstalledVersion(allowRootPrompt = false).version
+        val semVer = SemVer.parse(installed) ?: SemVer(2, 2, 2)
+        val nextVersion = "${semVer.major}.${semVer.minor + 1}.0"
+        val zipName = "auriya-$nextVersion-preview-release.zip"
+        val release =
+            ReleaseUpdate(
+                tagName = "v$nextVersion",
+                version = nextVersion,
+                versionCode = null,
+                title = "Auriya v$nextVersion",
+                changelog =
+                    "## Highlights\n" +
+                        "- Refined EAS and FAS frame pacing stability\n" +
+                        "- Added in-app OTA verification and release notes sheet\n" +
+                        "- Updated Material 3 Expressive components",
+                htmlUrl = "https://github.com/pavelc4/auriya/releases/latest",
+                publishedAt = "",
+                moduleZip =
+                    ReleaseAsset(
+                        name = zipName,
+                        downloadUrl = "https://github.com/pavelc4/auriya/releases/latest",
+                        sizeBytes = 12_984_320L,
+                    ),
+                sha256Asset = null,
+                managerApk =
+                    ReleaseAsset(
+                        name = "auriya-app.apk",
+                        downloadUrl = "https://github.com/pavelc4/auriya/releases/latest",
+                        sizeBytes = 4_928_307L,
+                    ),
+            )
+        val primaryTarget = resolvePrimaryTarget(release, hasRoot)
+        val secondaryApk = if (primaryTarget is OtaTarget.ModuleZip) release.managerApk else null
+        return OtaSheetState.Available(
+            release = release,
+            installedVersion = installed,
+            primaryTarget = primaryTarget,
+            secondaryApk = secondaryApk,
+            isPreview = true,
+        )
+    }
 
     suspend fun installModuleZip(
         available: OtaSheetState.Available,
@@ -280,16 +346,16 @@ class OtaUpdateManager private constructor(
         }
     }
 
-    private fun fetchLatestRelease(): Result<ReleaseUpdate> {
+    private fun fetchLatestReleaseWithRaw(): Result<Pair<ReleaseUpdate, String>> {
         val apiResponse = fetchText(RELEASES_LATEST_API, githubAccept = true)
         apiResponse.getOrNull()?.let { json ->
-            parseGithubReleaseJson(json)?.let { return Result.success(it) }
+            parseGithubReleaseJson(json)?.let { return Result.success(it to json) }
         }
 
         // Fall back to raw update.json when GitHub REST API is rate limited or unavailable.
         val fallbackResponse = fetchText(FALLBACK_UPDATE_JSON_URL, githubAccept = false)
         fallbackResponse.getOrNull()?.let { json ->
-            parseFallbackUpdateJson(json)?.let { return Result.success(it) }
+            parseFallbackUpdateJson(json)?.let { return Result.success(it to json) }
         }
 
         val err = apiResponse.exceptionOrNull() ?: fallbackResponse.exceptionOrNull()

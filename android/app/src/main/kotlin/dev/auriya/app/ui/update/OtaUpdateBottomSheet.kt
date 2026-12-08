@@ -3,6 +3,7 @@ package dev.auriya.app.ui.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,19 +14,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -33,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,13 +59,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.auriya.app.R
 import dev.auriya.app.data.AppPrefs
+import dev.auriya.app.data.update.OTA_SNOOZE_DURATION_MS
 import dev.auriya.app.data.update.OtaSheetState
 import dev.auriya.app.data.update.OtaTarget
 import dev.auriya.app.data.update.OtaUpdateManager
@@ -71,6 +80,7 @@ import dev.auriya.app.ui.components.AuriyaDragHandle
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
 import dev.auriya.app.ui.components.LinearWavyProgress
 import dev.auriya.app.ui.components.MaterialShapes
+import dev.auriya.app.ui.components.itemShapeFor
 import dev.auriya.app.ui.theme.AuriyaTokens
 import dev.auriya.app.ui.theme.ExpTitleTypography
 import dev.auriya.app.ui.theme.GoogleSansRounded
@@ -84,15 +94,26 @@ private const val RELEASES_FALLBACK_URL = "https://github.com/pavelc4/auriya/rel
 private val SheetTopShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val CardXlShape = RoundedCornerShape(AuriyaTokens.rounding.xl)
 private val CardLargeShape = RoundedCornerShape(AuriyaTokens.rounding.largeIncreased)
+private val HeroAppShape = RoundedCornerShape(20.dp)
 private val AppIconShape = RoundedCornerShape(12.dp)
+private val ActionBadgeShape = RoundedCornerShape(12.dp)
+
+enum class OtaSheetMode {
+    VERSION_OVERVIEW,
+    UPDATE_PROMPT,
+}
 
 @Stable
 private class OtaSheetController(
     private val updateManager: OtaUpdateManager,
     private val scope: CoroutineScope,
     initialAvailable: OtaSheetState.Available?,
+    initialMode: OtaSheetMode,
 ) {
     var state by mutableStateOf<OtaSheetState>(initialAvailable ?: OtaSheetState.Checking)
+        private set
+
+    var mode by mutableStateOf(if (initialAvailable != null) OtaSheetMode.UPDATE_PROMPT else initialMode)
         private set
 
     var progress by mutableFloatStateOf(0f)
@@ -104,6 +125,8 @@ private class OtaSheetController(
     var totalBytes by mutableLongStateOf(0L)
         private set
 
+    val installedVersion: String = updateManager.readAppVersionName().trimStart('v', 'V')
+
     private var activeJob: Job? = null
 
     val isBusy: Boolean
@@ -111,6 +134,10 @@ private class OtaSheetController(
             state is OtaSheetState.Downloading ||
                 state is OtaSheetState.Verifying ||
                 state is OtaSheetState.Flashing
+
+    fun showPrompt() {
+        mode = OtaSheetMode.UPDATE_PROMPT
+    }
 
     fun refresh(force: Boolean) {
         if (isBusy) return
@@ -121,28 +148,49 @@ private class OtaSheetController(
     }
 
     fun installPrimary(
+        context: Context,
         available: OtaSheetState.Available,
         onOpenUrl: (String) -> Unit,
     ) {
+        if (available.isPreview) {
+            Toast
+                .makeText(
+                    context,
+                    context.getString(R.string.ota_preview_install_notice),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            return
+        }
         when (val target = available.primaryTarget) {
-            is OtaTarget.ModuleZip -> launchInstall {
-                updateManager.installModuleZip(
-                    available = available,
-                    zip = target.zip,
-                    sha256Asset = target.sha256,
-                    onPhase = { state = it },
-                    onProgress = ::updateProgress,
-                )
-            }
-            is OtaTarget.ManagerApk -> installApkAsset(available, target.apk)
+            is OtaTarget.ModuleZip ->
+                launchInstall {
+                    updateManager.installModuleZip(
+                        available = available,
+                        zip = target.zip,
+                        sha256Asset = target.sha256,
+                        onPhase = { state = it },
+                        onProgress = ::updateProgress,
+                    )
+                }
+            is OtaTarget.ManagerApk -> installApkAsset(context, available, target.apk)
             is OtaTarget.BrowserRelease -> onOpenUrl(target.url)
         }
     }
 
     fun installApkAsset(
+        context: Context,
         available: OtaSheetState.Available,
         apk: ReleaseAsset,
     ) {
+        if (available.isPreview) {
+            Toast
+                .makeText(
+                    context,
+                    context.getString(R.string.ota_preview_install_notice),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            return
+        }
         launchInstall {
             updateManager.installApk(
                 available = available,
@@ -186,7 +234,9 @@ private class OtaSheetController(
 fun OtaUpdateBottomSheet(
     onDismiss: () -> Unit,
     initialAvailable: OtaSheetState.Available? = null,
+    mode: OtaSheetMode = OtaSheetMode.VERSION_OVERVIEW,
     forceCheck: Boolean = false,
+    onOpenSupport: (() -> Unit)? = null,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
 ) {
     val context = LocalContext.current
@@ -194,8 +244,8 @@ fun OtaUpdateBottomSheet(
     val updateManager = remember(context) { OtaUpdateManager.getInstance(context) }
     val appPrefs = remember(context) { AppPrefs.getInstance(context) }
     val controller =
-        remember(updateManager, scope, initialAvailable) {
-            OtaSheetController(updateManager, scope, initialAvailable)
+        remember(updateManager, scope, initialAvailable, mode) {
+            OtaSheetController(updateManager, scope, initialAvailable, mode)
         }
     val motionScheme = MaterialTheme.motionScheme
 
@@ -213,222 +263,276 @@ fun OtaUpdateBottomSheet(
         dragHandle = { AuriyaDragHandle() },
         shape = SheetTopShape,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            OtaSheetHeader(state = controller.state)
+        AnimatedContent(
+            targetState = controller.mode,
+            transitionSpec = {
+                fadeIn(animationSpec = motionScheme.defaultEffectsSpec())
+                    .togetherWith(fadeOut(animationSpec = motionScheme.defaultEffectsSpec()))
+            },
+            label = "OtaSheetModeTransition",
+        ) { activeMode ->
+            when (activeMode) {
+                OtaSheetMode.VERSION_OVERVIEW ->
+                    VersionOverviewContent(
+                        installedVersion = controller.installedVersion,
+                        state = controller.state,
+                        onRefresh = { controller.refresh(force = true) },
+                        onViewUpdate = { controller.showPrompt() },
+                        onOpenReleases = { openExternalUrl(context, RELEASES_FALLBACK_URL) },
+                        onOpenSupport = onOpenSupport,
+                        onClose = onDismiss,
+                    )
 
-            AnimatedContent(
-                targetState = controller.state,
-                contentKey = { it::class },
-                transitionSpec = {
-                    fadeIn(animationSpec = motionScheme.defaultEffectsSpec())
-                        .togetherWith(fadeOut(animationSpec = motionScheme.defaultEffectsSpec()))
-                },
-                label = "OtaSheetStateTransition",
-            ) { s ->
-                when (s) {
-                    OtaSheetState.Checking -> OtaCheckingCard()
-
-                    is OtaSheetState.UpToDate ->
-                        OtaUpToDateCard(
-                            installedVersion = s.installedVersion,
-                            onCheckAgain = { controller.refresh(force = true) },
-                            onOpenReleases = { openExternalUrl(context, RELEASES_FALLBACK_URL) },
-                            onClose = onDismiss,
-                        )
-
-                    is OtaSheetState.CheckFailed ->
-                        OtaErrorCard(
-                            message = s.message,
-                            onRetry = { controller.refresh(force = true) },
-                            onOpenReleases = { openExternalUrl(context, RELEASES_FALLBACK_URL) },
-                        )
-
-                    is OtaSheetState.Available ->
-                        OtaAvailableCard(
-                            available = s,
-                            onPrimaryClick = {
-                                controller.installPrimary(s) { url -> openExternalUrl(context, url) }
-                            },
-                            onApkOnlyClick =
-                                s.secondaryApk?.let { apk ->
-                                    { controller.installApkAsset(s, apk) }
-                                },
-                            onOpenReleasePage = { openExternalUrl(context, s.release.htmlUrl) },
-                            onSnooze = {
-                                appPrefs.setSnoozedUpdateTag(s.release.tagName)
-                                onDismiss()
-                            },
-                        )
-
-                    is OtaSheetState.Downloading ->
-                        OtaDownloadingCard(
-                            assetName = s.assetName,
-                            progressProvider = { controller.progress },
-                            downloadedProvider = { controller.downloadedBytes },
-                            totalProvider = { controller.totalBytes },
-                        )
-
-                    is OtaSheetState.Verifying ->
-                        OtaStepCard(text = stringResource(R.string.ota_verifying_sha256))
-
-                    is OtaSheetState.Flashing ->
-                        OtaStepCard(text = stringResource(R.string.ota_flashing_module, s.managerName))
-
-                    is OtaSheetState.RebootRequired ->
-                        OtaRebootCard(
-                            version = s.version,
-                            onReboot = { controller.reboot() },
-                            onLater = onDismiss,
-                        )
-
-                    OtaSheetState.ApkInstallerOpened ->
-                        OtaApkOpenedCard(onClose = onDismiss)
-                }
+                OtaSheetMode.UPDATE_PROMPT ->
+                    UpdatePromptContent(
+                        controller = controller,
+                        onOpenUrl = { url -> openExternalUrl(context, url) },
+                        onSnooze = {
+                            appPrefs.snoozeOtaUntil(System.currentTimeMillis() + OTA_SNOOZE_DURATION_MS)
+                            onDismiss()
+                        },
+                        onClose = onDismiss,
+                    )
             }
         }
     }
 }
 
 @Composable
-private fun OtaSheetHeader(state: OtaSheetState) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .size(56.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialShapes.Cookie9),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.SystemUpdateAlt,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(26.dp),
-            )
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            val titleRes =
-                when (state) {
-                    is OtaSheetState.Available,
-                    is OtaSheetState.Downloading,
-                    is OtaSheetState.Verifying,
-                    is OtaSheetState.Flashing,
-                    is OtaSheetState.RebootRequired,
-                    OtaSheetState.ApkInstallerOpened,
-                    -> R.string.ota_title_available
-                    is OtaSheetState.UpToDate -> R.string.ota_title_up_to_date
-                    is OtaSheetState.CheckFailed -> R.string.ota_title_error
-                    OtaSheetState.Checking -> R.string.ota_title_checking
-                }
-            Text(
-                text = stringResource(titleRes),
-                style = ExpTitleTypography.titleMedium,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            if (state is OtaSheetState.Available) {
-                Text(
-                    text = "v${state.installedVersion} -> v${state.release.version}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            } else {
-                Text(
-                    text = stringResource(R.string.ota_subtitle_github),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OtaCheckingCard() {
-    Surface(
-        shape = CardXlShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            AuriyaLoadingIndicator(size = 32.dp)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.ota_checking_message),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.ota_checking_sub),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OtaUpToDateCard(
+private fun VersionOverviewContent(
     installedVersion: String,
-    onCheckAgain: () -> Unit,
+    state: OtaSheetState,
+    onRefresh: () -> Unit,
+    onViewUpdate: () -> Unit,
     onOpenReleases: () -> Unit,
+    onOpenSupport: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Surface(
-            shape = CardXlShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    val motionScheme = MaterialTheme.motionScheme
+    val rowCount = if (onOpenSupport != null) 3 else 2
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
             modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
+            AsyncImage(
+                model = R.drawable.icon,
+                contentDescription = "Auriya",
+                contentScale = ContentScale.Crop,
+                modifier =
+                    Modifier
+                        .size(64.dp)
+                        .clip(HeroAppShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Auriya",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
-                        text = stringResource(R.string.ota_up_to_date_body, installedVersion),
-                        style = MaterialTheme.typography.titleSmall,
+                        text = installedVersion,
+                        style =
+                            ExpTitleTypography.displayMedium.copy(
+                                fontSize = 36.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ota_channel_stable),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedContent(
+            targetState = state,
+            contentKey = { it::class },
+            transitionSpec = {
+                fadeIn(animationSpec = motionScheme.defaultEffectsSpec())
+                    .togetherWith(fadeOut(animationSpec = motionScheme.defaultEffectsSpec()))
+            },
+            label = "OverviewStatusCard",
+        ) { status ->
+            OverviewStatusCard(
+                state = status,
+                onViewUpdate = onViewUpdate,
+                onRetry = onRefresh,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.ota_actions_heading),
+                style = MaterialTheme.typography.titleSmall,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                OverviewActionRow(
+                    title = stringResource(R.string.ota_action_check_again),
+                    subtitle = stringResource(R.string.ota_subtitle_github),
+                    shape = itemShapeFor(0, rowCount),
+                    onClick = onRefresh,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                OverviewActionRow(
+                    title = stringResource(R.string.ota_action_view_github),
+                    subtitle = stringResource(R.string.ota_action_view_github_sub),
+                    shape = itemShapeFor(1, rowCount),
+                    onClick = onOpenReleases,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_github),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                if (onOpenSupport != null) {
+                    OverviewActionRow(
+                        title = stringResource(R.string.ota_action_support_dev),
+                        subtitle = stringResource(R.string.ota_action_support_dev_sub),
+                        shape = itemShapeFor(2, rowCount),
+                        onClick = {
+                            onClose()
+                            onOpenSupport()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LocalCafe,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        FilledTonalButton(
+            onClick = onClose,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.ota_action_done),
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverviewStatusCard(
+    state: OtaSheetState,
+    onViewUpdate: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    when (state) {
+        OtaSheetState.Checking -> {
+            Surface(
+                shape = CardXlShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    AuriyaLoadingIndicator(size = 28.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.ota_checking_message),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.ota_checking_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        is OtaSheetState.UpToDate -> {
+            Surface(
+                shape = CardXlShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.ota_overview_latest_label),
+                        style = MaterialTheme.typography.labelLarge,
                         fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = stringResource(R.string.ota_title_up_to_date),
+                        style =
+                            ExpTitleTypography.titleMedium.copy(
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = stringResource(R.string.ota_up_to_date_sub),
+                        text = stringResource(R.string.ota_up_to_date_body, state.installedVersion),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -436,119 +540,292 @@ private fun OtaUpToDateCard(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            FilledTonalButton(
-                onClick = onCheckAgain,
-                shape = CardLargeShape,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        is OtaSheetState.Available -> {
+            Surface(
+                shape = CardXlShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = stringResource(R.string.ota_action_check_again),
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Button(
-                onClick = onClose,
-                shape = CardLargeShape,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.ota_action_done),
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ota_title_available),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "v${state.release.version}",
+                            style =
+                                ExpTitleTypography.titleMedium.copy(
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+
+                    Button(
+                        onClick = onViewUpdate,
+                        shape = CircleShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ota_action_view_update),
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
             }
         }
 
-        TextButton(
-            onClick = onOpenReleases,
-            modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp),
+        is OtaSheetState.CheckFailed -> {
+            Surface(
+                shape = CardXlShape,
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ota_error_headline),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onRetry,
+                        shape = CircleShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ota_action_retry),
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+
+        else -> Unit
+    }
+}
+
+@Composable
+private fun OverviewActionRow(
+    title: String,
+    subtitle: String,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit,
+    badgeIcon: @Composable () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                text = stringResource(R.string.ota_action_view_github),
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.SemiBold,
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(40.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, ActionBadgeShape),
+            ) {
+                badgeIcon()
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
             )
         }
     }
 }
 
 @Composable
-private fun OtaErrorCard(
-    message: String,
-    onRetry: () -> Unit,
-    onOpenReleases: () -> Unit,
+private fun UpdatePromptContent(
+    controller: OtaSheetController,
+    onOpenUrl: (String) -> Unit,
+    onSnooze: () -> Unit,
+    onClose: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Surface(
-            shape = CardXlShape,
-            color = MaterialTheme.colorScheme.errorContainer,
-            modifier = Modifier.fillMaxWidth(),
+    val context = LocalContext.current
+    val motionScheme = MaterialTheme.motionScheme
+    val currentState = controller.state
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp)
+                .padding(top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(72.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialShapes.Scallop12),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.ErrorOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(26.dp),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(
+                imageVector = Icons.Filled.SystemUpdateAlt,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(30.dp),
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.ota_title_available),
+                style =
+                    ExpTitleTypography.titleMedium.copy(
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+
+            if (currentState is OtaSheetState.Available) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
                     Text(
-                        text = stringResource(R.string.ota_error_headline),
-                        style = MaterialTheme.typography.titleSmall,
+                        text = "v${currentState.installedVersion} -> v${currentState.release.version}",
+                        style = MaterialTheme.typography.labelLarge,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            FilledTonalButton(
-                onClick = onOpenReleases,
-                shape = CardLargeShape,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.ota_action_view_github),
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Button(
-                onClick = onRetry,
-                shape = CardLargeShape,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.ota_action_retry),
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                )
+        AnimatedContent(
+            targetState = currentState,
+            contentKey = { it::class },
+            transitionSpec = {
+                fadeIn(animationSpec = motionScheme.defaultEffectsSpec())
+                    .togetherWith(fadeOut(animationSpec = motionScheme.defaultEffectsSpec()))
+            },
+            label = "PromptStateTransition",
+        ) { s ->
+            when (s) {
+                is OtaSheetState.Available ->
+                    UpdatePromptAvailableBody(
+                        available = s,
+                        onPrimaryClick = { controller.installPrimary(context, s, onOpenUrl) },
+                        onApkOnlyClick =
+                            s.secondaryApk?.let { apk ->
+                                { controller.installApkAsset(context, s, apk) }
+                            },
+                        onOpenReleasePage = { onOpenUrl(s.release.htmlUrl) },
+                        onSnooze = onSnooze,
+                    )
+
+                is OtaSheetState.Downloading ->
+                    OtaDownloadingCard(
+                        assetName = s.assetName,
+                        progressProvider = { controller.progress },
+                        downloadedProvider = { controller.downloadedBytes },
+                        totalProvider = { controller.totalBytes },
+                    )
+
+                is OtaSheetState.Verifying ->
+                    OtaStepCard(text = stringResource(R.string.ota_verifying_sha256))
+
+                is OtaSheetState.Flashing ->
+                    OtaStepCard(text = stringResource(R.string.ota_flashing_module, s.managerName))
+
+                is OtaSheetState.RebootRequired ->
+                    OtaRebootCard(
+                        version = s.version,
+                        onReboot = { controller.reboot() },
+                        onLater = onClose,
+                    )
+
+                OtaSheetState.ApkInstallerOpened ->
+                    OtaApkOpenedCard(onClose = onClose)
+
+                else -> Unit
             }
         }
     }
 }
 
 @Composable
-private fun OtaAvailableCard(
+private fun UpdatePromptAvailableBody(
     available: OtaSheetState.Available,
     onPrimaryClick: () -> Unit,
     onApkOnlyClick: (() -> Unit)?,
@@ -556,7 +833,7 @@ private fun OtaAvailableCard(
     onSnooze: () -> Unit,
 ) {
     val release = available.release
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             shape = CardXlShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -613,6 +890,8 @@ private fun OtaAvailableCard(
             }
         }
 
+        Spacer(modifier = Modifier.height(4.dp))
+
         val primaryLabelRes =
             when (available.primaryTarget) {
                 is OtaTarget.ModuleZip -> R.string.ota_action_flash_module
@@ -622,7 +901,7 @@ private fun OtaAvailableCard(
 
         Button(
             onClick = onPrimaryClick,
-            shape = CardLargeShape,
+            shape = CircleShape,
             contentPadding = PaddingValues(vertical = 14.dp, horizontal = 20.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) {
@@ -634,48 +913,62 @@ private fun OtaAvailableCard(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (onApkOnlyClick != null) {
+        if (onApkOnlyClick != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 FilledTonalButton(
                     onClick = onApkOnlyClick,
-                    shape = CardLargeShape,
+                    shape = CircleShape,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.ota_action_apk_only),
                         fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onOpenReleasePage,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.ota_action_github),
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            OutlinedButton(
+        } else {
+            FilledTonalButton(
                 onClick = onOpenReleasePage,
-                shape = CardLargeShape,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.ota_action_github),
+                    text = stringResource(R.string.ota_action_view_github),
                     fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Bold,
                 )
             }
-            TextButton(
-                onClick = onSnooze,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.ota_action_later),
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
+        }
+
+        TextButton(
+            onClick = onSnooze,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.ota_action_later),
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -712,7 +1005,7 @@ private fun TargetAssetSummaryCard(target: OtaTarget) {
                 contentScale = ContentScale.Crop,
                 modifier =
                     Modifier
-                        .size(44.dp)
+                        .size(46.dp)
                         .clip(AppIconShape),
             )
             Column(
@@ -855,7 +1148,7 @@ private fun OtaRebootCard(
             ) {
                 FilledTonalButton(
                     onClick = onLater,
-                    shape = CardLargeShape,
+                    shape = CircleShape,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Text(
@@ -871,7 +1164,7 @@ private fun OtaRebootCard(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
-                    shape = CardLargeShape,
+                    shape = CircleShape,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Text(
@@ -905,7 +1198,7 @@ private fun OtaApkOpenedCard(onClose: () -> Unit) {
             )
             FilledTonalButton(
                 onClick = onClose,
-                shape = CardLargeShape,
+                shape = CircleShape,
                 modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
             ) {
                 Text(

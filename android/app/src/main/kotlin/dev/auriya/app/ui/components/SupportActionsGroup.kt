@@ -96,7 +96,7 @@ fun SupportActionsGroup(
 }
 
 @Composable
-private fun SupportActionRow(
+fun SupportActionRow(
     title: String,
     subtitle: String,
     shape: RoundedCornerShape,

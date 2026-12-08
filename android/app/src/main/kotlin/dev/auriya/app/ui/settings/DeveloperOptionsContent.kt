@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocalCafe
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
@@ -16,19 +18,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.auriya.app.R
+import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.ui.components.ActionSettingItem
 import dev.auriya.app.ui.components.ClickableSettingItem
 import dev.auriya.app.ui.components.InfoSettingItem
 import dev.auriya.app.ui.components.SettingsSubsection
+import dev.auriya.app.ui.components.SupportReminderBottomSheet
 import dev.auriya.app.ui.components.SwitchSettingItem
 import dev.auriya.app.ui.components.itemShapeFor
+import dev.auriya.app.ui.update.OtaSheetMode
+import dev.auriya.app.ui.update.OtaUpdateBottomSheet
 import dev.auriya.app.viewmodel.UiViewModel
 
 @Composable
@@ -45,6 +53,28 @@ fun DeveloperOptionsContent(
     val daemonActive by viewModel.daemonActive.collectAsState()
     val debugMode by viewModel.debugLogsEnabled.collectAsState()
     val isExportingLogs by viewModel.isExportingLogs.collectAsState()
+    var showPreviewSupportSheet by remember { mutableStateOf(false) }
+    var showPreviewUpdateSheet by remember { mutableStateOf(false) }
+
+    if (showPreviewSupportSheet) {
+        SupportReminderBottomSheet(
+            onSupportClicked = { showPreviewSupportSheet = false },
+            onSnooze = { showPreviewSupportSheet = false },
+            onDismissForever = { showPreviewSupportSheet = false },
+        )
+    }
+
+    if (showPreviewUpdateSheet) {
+        val previewState =
+            remember(currentContext, hasRoot) {
+                OtaUpdateManager.getInstance(currentContext).createPreviewAvailableState(hasRoot)
+            }
+        OtaUpdateBottomSheet(
+            initialAvailable = previewState,
+            mode = OtaSheetMode.UPDATE_PROMPT,
+            onDismiss = { showPreviewUpdateSheet = false },
+        )
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.exportLogsResult.collect { result ->
@@ -90,6 +120,11 @@ fun DeveloperOptionsContent(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        PopupPreviewsSection(
+            onTriggerSupport = { showPreviewSupportSheet = true },
+            onTriggerUpdate = { showPreviewUpdateSheet = true },
+        )
+
         DaemonOperationsSection(
             debugMode = debugMode,
             isExportingLogs = isExportingLogs,
@@ -105,6 +140,42 @@ fun DeveloperOptionsContent(
 
         ApplicationStateSection(
             onResetOobe = onResetClick,
+        )
+    }
+}
+
+@Composable
+private fun PopupPreviewsSection(
+    onTriggerSupport: () -> Unit,
+    onTriggerUpdate: () -> Unit,
+) {
+    SettingsSubsection(
+        title = stringResource(R.string.dev_popup_previews),
+    ) {
+        val total = 2
+        ActionSettingItem(
+            title = stringResource(R.string.dev_trigger_support_popup),
+            subtitle = stringResource(R.string.dev_trigger_support_popup_desc),
+            actionText = stringResource(R.string.dev_trigger_open),
+            onAction = onTriggerSupport,
+            icon = Icons.Filled.LocalCafe,
+            iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+            actionContainerColor = MaterialTheme.colorScheme.primary,
+            actionContentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = itemShapeFor(0, total),
+        )
+        ActionSettingItem(
+            title = stringResource(R.string.dev_trigger_update_popup),
+            subtitle = stringResource(R.string.dev_trigger_update_popup_desc),
+            actionText = stringResource(R.string.dev_trigger_preview),
+            onAction = onTriggerUpdate,
+            icon = Icons.Filled.SystemUpdateAlt,
+            iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+            actionContainerColor = MaterialTheme.colorScheme.primary,
+            actionContentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = itemShapeFor(1, total),
         )
     }
 }

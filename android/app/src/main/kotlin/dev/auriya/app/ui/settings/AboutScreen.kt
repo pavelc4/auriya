@@ -42,12 +42,14 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import dev.auriya.app.R
+import dev.auriya.app.data.AppPrefs
 import dev.auriya.app.data.repository.Contributor
 import dev.auriya.app.data.repository.OwnerInfo
 import dev.auriya.app.data.repository.RepoInfo
 import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
 import dev.auriya.app.ui.components.SupportActionsGroup
+import dev.auriya.app.ui.components.SupportReminderBottomSheet
 import dev.auriya.app.ui.components.itemShapeFor
 import dev.auriya.app.ui.theme.AuriyaTokens
 import dev.auriya.app.ui.theme.GoogleSansRounded
@@ -78,12 +80,29 @@ fun AboutScreen(
         remember(context) {
             OtaUpdateManager.getInstance(context).readAppVersionName().trimStart('v', 'V')
         }
+    val appPrefs = remember(context) { AppPrefs.getInstance(context) }
     var showUpdateSheet by remember { mutableStateOf(false) }
+    var showSupportSheet by remember { mutableStateOf(false) }
 
     if (showUpdateSheet) {
         OtaUpdateBottomSheet(
             onDismiss = { showUpdateSheet = false },
             forceCheck = true,
+            onOpenSupport = { showSupportSheet = true },
+        )
+    }
+
+    if (showSupportSheet) {
+        SupportReminderBottomSheet(
+            onSupportClicked = {
+                appPrefs.dismissSupportPromptForever()
+                showSupportSheet = false
+            },
+            onSnooze = { showSupportSheet = false },
+            onDismissForever = {
+                appPrefs.dismissSupportPromptForever()
+                showSupportSheet = false
+            },
         )
     }
 

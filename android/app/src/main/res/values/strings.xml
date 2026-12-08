@@ -607,11 +607,19 @@
     <string name="ota_action_install_apk">Download &amp; Install APK</string>
     <string name="ota_action_apk_only">APK Only</string>
     <string name="ota_action_github">GitHub</string>
-    <string name="ota_action_later">Later</string>
+    <string name="ota_action_later">Remind Me Later</string>
     <string name="ota_action_done">Done</string>
-    <string name="ota_action_check_again">Check Again</string>
+    <string name="ota_action_check_again">Check for Updates</string>
     <string name="ota_action_retry">Try Again</string>
     <string name="ota_action_view_github">View Releases</string>
+    <string name="ota_action_view_github_sub">Inspect release notes and assets on GitHub</string>
+    <string name="ota_action_view_update">View Update</string>
+    <string name="ota_action_support_dev">Support Development</string>
+    <string name="ota_action_support_dev_sub">Open Ko-fi, GitHub Sponsors, and Star links</string>
+    <string name="ota_channel_stable">STABLE</string>
+    <string name="ota_actions_heading">Actions</string>
+    <string name="ota_overview_latest_label">Latest Release</string>
+    <string name="ota_preview_install_notice">Preview mode: real OTA downloads and flashes from GitHub Releases</string>
     <string name="ota_action_reboot_now">Reboot Now</string>
     <string name="ota_downloading_simple">Downloading update…</string>
     <string name="ota_verifying_sha256">Verifying SHA-256 checksum…</string>
@@ -626,9 +634,22 @@
     <string name="about_sponsors_sub">Sponsor Auriya directly on GitHub</string>
     <string name="about_star_title">Star on GitHub</string>
     <string name="about_star_sub">Help others discover the project on GitHub</string>
-    <string name="support_prompt_title">Enjoying Auriya?</string>
-    <string name="support_prompt_body">Auriya is free and open source. Starring the repository or buying a coffee helps support ongoing device and kernel work.</string>
-    <string name="support_prompt_not_now">Not now</string>
+    <string name="support_prompt_eyebrow">Enjoying Auriya?</string>
+    <string name="support_prompt_title">Support Auriya\'s Development</string>
+    <string name="support_prompt_body">Auriya is free and open source. Starring the repository or buying a coffee helps sustain ongoing device and kernel work.</string>
+    <string name="support_action_donate">Donate</string>
+    <string name="support_action_star">Star GitHub</string>
+    <string name="support_donate_title">Thank You!</string>
+    <string name="support_donate_sub">Choose a platform to support ongoing updates and device support.</string>
+    <string name="support_action_back">Back</string>
+    <string name="support_prompt_not_now">Maybe later</string>
     <string name="support_prompt_never">Don\'t show again</string>
+    <string name="dev_popup_previews">Popup &amp; OTA Previews</string>
+    <string name="dev_trigger_support_popup">Support &amp; Star Popup</string>
+    <string name="dev_trigger_support_popup_desc">Open the startup support and GitHub star sheet</string>
+    <string name="dev_trigger_update_popup">OTA Update Popup</string>
+    <string name="dev_trigger_update_popup_desc">Preview the startup new-release update prompt</string>
+    <string name="dev_trigger_open">Open</string>
+    <string name="dev_trigger_preview">Preview</string>
 
 </resources>

@@ -45,16 +45,12 @@ class AppPrefs private constructor(
     private val _lastUpdateCheckMs = MutableStateFlow(0L)
     val lastUpdateCheckMs: StateFlow<Long> = _lastUpdateCheckMs.asStateFlow()
 
-    private val _snoozedUpdateTag = MutableStateFlow("")
-    val snoozedUpdateTag: StateFlow<String> = _snoozedUpdateTag.asStateFlow()
-
     init {
         scope.launch {
             dataStore.data.collectLatest { prefs ->
                 _roundFps.value = prefs[KEY_ROUND_FPS] ?: true
                 _gamesBannerDismissed.value = prefs[KEY_GAMES_BANNER_DISMISSED] ?: false
                 _lastUpdateCheckMs.value = prefs[KEY_LAST_UPDATE_CHECK_MS] ?: 0L
-                _snoozedUpdateTag.value = prefs[KEY_SNOOZED_UPDATE_TAG] ?: ""
             }
         }
     }
@@ -86,13 +82,17 @@ class AppPrefs private constructor(
         }
     }
 
-    fun setSnoozedUpdateTag(tag: String) {
-        _snoozedUpdateTag.value = tag
+    fun snoozeOtaUntil(epochMs: Long) {
         scope.launch {
             dataStore.edit { prefs ->
-                prefs[KEY_SNOOZED_UPDATE_TAG] = tag
+                prefs[KEY_OTA_SNOOZE_UNTIL_MS] = epochMs
             }
         }
+    }
+
+    suspend fun isOtaSnoozed(nowMs: Long): Boolean {
+        val until = dataStore.data.first()[KEY_OTA_SNOOZE_UNTIL_MS] ?: 0L
+        return nowMs < until
     }
 
     suspend fun shouldAutoCheckOta(
@@ -103,9 +103,18 @@ class AppPrefs private constructor(
         return (nowMs - lastCheck) >= cooldownMs
     }
 
-    suspend fun isUpdateTagSnoozed(tag: String): Boolean {
-        if (tag.isEmpty()) return false
-        return dataStore.data.first()[KEY_SNOOZED_UPDATE_TAG] == tag
+    suspend fun saveCachedReleaseJson(json: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CACHED_RELEASE_JSON] = json
+        }
+    }
+
+    suspend fun readCachedReleaseJson(): String = dataStore.data.first()[KEY_CACHED_RELEASE_JSON].orEmpty()
+
+    suspend fun clearCachedReleaseJson() {
+        dataStore.edit { prefs ->
+            prefs.remove(KEY_CACHED_RELEASE_JSON)
+        }
     }
 
     suspend fun recordAppLaunchAndReadSupportSnapshot(nowMs: Long): SupportReminderSnapshot {
@@ -145,7 +154,8 @@ class AppPrefs private constructor(
         private val KEY_ROUND_FPS = booleanPreferencesKey("key_round_fps")
         private val KEY_GAMES_BANNER_DISMISSED = booleanPreferencesKey("games_banner_dismissed")
         private val KEY_LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
-        private val KEY_SNOOZED_UPDATE_TAG = stringPreferencesKey("snoozed_update_tag")
+        private val KEY_OTA_SNOOZE_UNTIL_MS = longPreferencesKey("ota_snooze_until_ms")
+        private val KEY_CACHED_RELEASE_JSON = stringPreferencesKey("cached_release_json")
         private val KEY_FIRST_LAUNCH_MS = longPreferencesKey("first_launch_epoch_ms")
         private val KEY_APP_LAUNCH_COUNT = intPreferencesKey("app_launch_count")
         private val KEY_LAST_SUPPORT_PROMPT_MS = longPreferencesKey("last_support_prompt_ms")
