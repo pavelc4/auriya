@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.AnimatedTickerText
 import dev.auriya.app.ui.components.bouncyClickable
+import dev.auriya.app.ui.components.monetCardColor
 import dev.auriya.app.ui.theme.AuriyaTokens
 
 @Composable
@@ -88,7 +89,7 @@ fun MiniCard(
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = monetCardColor(tintRatio = 0.16f),
         modifier =
             modifier
                 .bouncyClickable(onClick = onClick),

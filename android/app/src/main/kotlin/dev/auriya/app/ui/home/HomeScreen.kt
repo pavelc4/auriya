@@ -1,5 +1,8 @@
 package dev.auriya.app.ui.home
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -28,6 +32,8 @@ import dev.auriya.app.ui.components.ProfilePickerBottomSheet
 import dev.auriya.app.ui.home.components.*
 import dev.auriya.app.ui.theme.ExpTitleTypography
 import dev.auriya.app.viewmodel.UiViewModel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +50,7 @@ fun HomeScreen(
     val profileSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var isRefreshing by remember { mutableStateOf(false) }
+    var refreshEpoch by remember { mutableIntStateOf(0) }
     val refreshState = rememberPullToRefreshState()
     var showInfoSheet by remember { mutableStateOf(false) }
     val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -124,7 +131,10 @@ fun HomeScreen(
                 isRefreshing = isRefreshing,
                 onRefresh = {
                     isRefreshing = true
-                    viewModel.refresh { isRefreshing = false }
+                    viewModel.refresh {
+                        refreshEpoch += 1
+                        isRefreshing = false
+                    }
                 },
                 state = refreshState,
                 indicator = {
@@ -135,27 +145,76 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                val pullProgress = refreshState.distanceFraction
-                val density = androidx.compose.ui.platform.LocalDensity.current
-                val contentTranslationY by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue =
-                        when {
-                            isRefreshing -> with(density) { 72.dp.toPx() }
-                            pullProgress > 0f -> with(density) { (80.dp * pullProgress).toPx().coerceIn(0f, 96.dp.toPx()) }
-                            else -> 0f
-                        },
-                    animationSpec =
-                        androidx.compose.animation.core
-                            .spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
-                    label = "homeContentTranslationY",
-                )
+                val density = LocalDensity.current
+                val refreshHoldOffsetPx = with(density) { 72.dp.toPx() }
+                val pullBaseOffsetPx = with(density) { 80.dp.toPx() }
+                val maxPullOffsetPx = with(density) { 96.dp.toPx() }
+
+                val holdOffsetPx = remember { Animatable(0f) }
+                val widgetRefreshScale = remember { Animatable(1f) }
+                val widgetRefreshAlpha = remember { Animatable(1f) }
+
+                LaunchedEffect(isRefreshing, refreshEpoch, refreshHoldOffsetPx) {
+                    coroutineScope {
+                        if (isRefreshing) {
+                            launch {
+                                holdOffsetPx.animateTo(
+                                    refreshHoldOffsetPx,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
+                            launch {
+                                widgetRefreshAlpha.animateTo(
+                                    0.76f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
+                            launch {
+                                widgetRefreshScale.animateTo(
+                                    0.985f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
+                        } else {
+                            launch {
+                                holdOffsetPx.animateTo(
+                                    0f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
+                            launch {
+                                widgetRefreshAlpha.animateTo(
+                                    1f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
+                            launch {
+                                widgetRefreshScale.animateTo(
+                                    1f,
+                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Read animated/pull state inside graphicsLayer to defer evaluation to Draw phase.
+                val widgetRefreshModifier =
+                    Modifier.graphicsLayer {
+                        val s = widgetRefreshScale.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = widgetRefreshAlpha.value
+                    }
 
                 LazyColumn(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer { translationY = contentTranslationY }
-                            .padding(horizontal = 16.dp),
+                            .graphicsLayer {
+                                val pullPx = (pullBaseOffsetPx * refreshState.distanceFraction).coerceIn(0f, maxPullOffsetPx)
+                                translationY = maxOf(holdOffsetPx.value, pullPx)
+                            }.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp),
                 ) {
@@ -164,6 +223,7 @@ fun HomeScreen(
                             isDaemonRunning = isDaemonRunning,
                             systemInfo = systemInfo,
                             onInfoClick = { showInfoSheet = true },
+                            modifier = widgetRefreshModifier,
                         )
                     }
                     item(key = "home_mini_metrics", contentType = "metrics_row") {
@@ -172,10 +232,14 @@ fun HomeScreen(
                             gameCount = gameList.games.size,
                             onGamesClick = onNavigateToGames,
                             onProfileClick = { showProfileSheet = true },
+                            modifier = widgetRefreshModifier,
                         )
                     }
                     item(key = "home_system_metrics", contentType = "metrics_list") {
-                        SystemMetricsList(systemInfo = systemInfo)
+                        SystemMetricsList(
+                            systemInfo = systemInfo,
+                            modifier = widgetRefreshModifier,
+                        )
                     }
                     item(key = "home_docs", contentType = "link_row") {
                         HomeLinkRow(
@@ -184,6 +248,7 @@ fun HomeScreen(
                             subtitle = stringResource(R.string.home_doc_desc),
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = widgetRefreshModifier,
                             onClick = {
                                 uriHandler.openUri("https://auriya.pages.dev")
                             },
@@ -196,6 +261,7 @@ fun HomeScreen(
                             subtitle = stringResource(R.string.home_github_star_desc),
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             onContainerColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = widgetRefreshModifier,
                             onClick = {
                                 uriHandler.openUri("https://github.com/Pavelc4/Auriya")
                             },
@@ -208,6 +274,7 @@ fun HomeScreen(
                             subtitle = stringResource(R.string.home_telegram_channel_desc),
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = widgetRefreshModifier,
                             onClick = {
                                 uriHandler.openUri("https://t.me/pvlcply")
                             },

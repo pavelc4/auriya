@@ -1,8 +1,11 @@
 package dev.auriya.app.viewmodel
 
 import android.app.Application
+import android.content.ComponentName
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.Build
+import android.service.quicksettings.TileService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.auriya.app.data.AppIconCache
@@ -12,6 +15,7 @@ import dev.auriya.app.data.stats.BenchmarkRecorder
 import dev.auriya.app.data.stats.BenchmarkSession
 import dev.auriya.app.data.stats.Stats
 import dev.auriya.app.data.stats.StatsParser
+import dev.auriya.app.service.AuriyaTileService
 import dev.auriya.app.service.OverlayService
 import dev.auriya.shared.config.ConfigPaths
 import dev.auriya.shared.config.TomlParser
@@ -230,11 +234,17 @@ class UiViewModel(
             val startTime = System.currentTimeMillis()
             val root = RootShell.hasRoot()
             _hasRoot.value = root
+            runCatching { loadAvailableGovernors() }
             if (root) {
-                loadAvailableGovernors()
                 loadConfigurationsSync()
-                initSystemInfoStaticSync()
-                runCatching { pollOnce() }
+            }
+            runCatching { initSystemInfoStaticSync() }
+            runCatching { pollOnce() }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                runCatching {
+                    val app = getApplication<Application>()
+                    TileService.requestListeningState(app, ComponentName(app, AuriyaTileService::class.java))
+                }
             }
             val targetPm = pm ?: getApplication<Application>().packageManager
             runCatching {

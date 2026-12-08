@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.ExpressiveList
 import dev.auriya.app.ui.components.bouncyClickable
+import dev.auriya.app.ui.components.monetCardColor
 import dev.auriya.app.ui.theme.AuriyaTokens
 import dev.auriya.app.viewmodel.SystemInfo
 
@@ -120,7 +121,7 @@ fun HomeLinkRow(
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = monetCardColor(tintRatio = 0.16f),
         modifier =
             modifier
                 .fillMaxWidth()
