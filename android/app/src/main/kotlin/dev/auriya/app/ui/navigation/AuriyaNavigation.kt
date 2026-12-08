@@ -18,13 +18,18 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.auriya.app.data.AppPrefs
 import dev.auriya.app.data.DarkThemeMode
 import dev.auriya.app.data.NavMode
 import dev.auriya.app.data.NavType
+import dev.auriya.app.data.update.AUTO_UPDATE_COOLDOWN_MS
+import dev.auriya.app.data.update.OtaCheckState
+import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.ui.components.AuriyaBottomBar
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
 import dev.auriya.app.ui.components.AuriyaNavItem
@@ -39,9 +44,11 @@ import dev.auriya.app.ui.settings.AppearanceScreen
 import dev.auriya.app.ui.settings.LanguageScreen
 import dev.auriya.app.ui.settings.SettingsScreen
 import dev.auriya.app.ui.setup.SetupScreen
+import dev.auriya.app.ui.update.OtaUpdateBottomSheet
 import dev.auriya.app.viewmodel.ThemeViewModel
 import dev.auriya.app.viewmodel.UiViewModel
 import dev.auriya.shared.model.GameProfile
+import kotlinx.coroutines.delay
 
 enum class NavigationTab(
     val titleRes: Int,
@@ -133,6 +140,32 @@ fun AuriyaNavigation(
             }
 
             2 -> {
+                val context = LocalContext.current
+                val appPrefs = remember(context) { AppPrefs.getInstance(context) }
+                val updateManager = remember(context) { OtaUpdateManager.getInstance(context) }
+                var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
+                var startupAvailableUpdate by remember { mutableStateOf<OtaCheckState.Available?>(null) }
+
+                LaunchedEffect(Unit) {
+                    if (startupUpdateChecked) return@LaunchedEffect
+                    startupUpdateChecked = true
+                    delay(1_400L)
+                    val (lastCheckMs, snoozedTag) = appPrefs.readOtaPrefs()
+                    val now = System.currentTimeMillis()
+                    if (now - lastCheckMs < AUTO_UPDATE_COOLDOWN_MS) return@LaunchedEffect
+                    val result = updateManager.checkForUpdates(force = false)
+                    if (result is OtaCheckState.Available && result.release.tagName != snoozedTag) {
+                        startupAvailableUpdate = result
+                    }
+                }
+
+                startupAvailableUpdate?.let { available ->
+                    OtaUpdateBottomSheet(
+                        initialAvailable = available,
+                        onDismiss = { startupAvailableUpdate = null },
+                    )
+                }
+
                 val currentRoute =
                     when {
                         editingGameProfile != null -> AppRoute.GameDetail(editingGameProfile!!)

@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -38,11 +41,19 @@ class AppPrefs private constructor(
     private val _gamesBannerDismissed = MutableStateFlow(false)
     val gamesBannerDismissed: StateFlow<Boolean> = _gamesBannerDismissed.asStateFlow()
 
+    private val _lastUpdateCheckMs = MutableStateFlow(0L)
+    val lastUpdateCheckMs: StateFlow<Long> = _lastUpdateCheckMs.asStateFlow()
+
+    private val _snoozedUpdateTag = MutableStateFlow("")
+    val snoozedUpdateTag: StateFlow<String> = _snoozedUpdateTag.asStateFlow()
+
     init {
         scope.launch {
             dataStore.data.collectLatest { prefs ->
                 _roundFps.value = prefs[KEY_ROUND_FPS] ?: true
                 _gamesBannerDismissed.value = prefs[KEY_GAMES_BANNER_DISMISSED] ?: false
+                _lastUpdateCheckMs.value = prefs[KEY_LAST_UPDATE_CHECK_MS] ?: 0L
+                _snoozedUpdateTag.value = prefs[KEY_SNOOZED_UPDATE_TAG] ?: ""
             }
         }
     }
@@ -65,9 +76,34 @@ class AppPrefs private constructor(
         }
     }
 
+    fun setLastUpdateCheckMs(epochMs: Long) {
+        _lastUpdateCheckMs.value = epochMs
+        scope.launch {
+            dataStore.edit { prefs ->
+                prefs[KEY_LAST_UPDATE_CHECK_MS] = epochMs
+            }
+        }
+    }
+
+    fun setSnoozedUpdateTag(tag: String) {
+        _snoozedUpdateTag.value = tag
+        scope.launch {
+            dataStore.edit { prefs ->
+                prefs[KEY_SNOOZED_UPDATE_TAG] = tag
+            }
+        }
+    }
+
+    suspend fun readOtaPrefs(): Pair<Long, String> {
+        val prefs = dataStore.data.first()
+        return (prefs[KEY_LAST_UPDATE_CHECK_MS] ?: 0L) to (prefs[KEY_SNOOZED_UPDATE_TAG] ?: "")
+    }
+
     companion object {
         private val KEY_ROUND_FPS = booleanPreferencesKey("key_round_fps")
         private val KEY_GAMES_BANNER_DISMISSED = booleanPreferencesKey("games_banner_dismissed")
+        private val KEY_LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        private val KEY_SNOOZED_UPDATE_TAG = stringPreferencesKey("snoozed_update_tag")
 
         @Volatile
         private var instance: AppPrefs? = null

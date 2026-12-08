@@ -41,6 +41,7 @@ import dev.auriya.app.ui.components.*
 import dev.auriya.app.ui.theme.AuriyaTokens
 import dev.auriya.app.ui.theme.ExpTitleTypography
 import dev.auriya.app.ui.theme.GoogleSansRounded
+import dev.auriya.app.ui.update.OtaUpdateBottomSheet
 import dev.auriya.app.viewmodel.UiViewModel
 import dev.auriya.shared.model.Settings
 import kotlinx.coroutines.Dispatchers
@@ -64,9 +65,17 @@ fun SettingsScreen(
 ) {
     var activeSubScreen by remember { mutableStateOf(SettingsSubScreen.NONE) }
     var showThermalDefaultSheet by remember { mutableStateOf(false) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
 
     val thermalAvailable by viewModel.thermalAvailable.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+
+    if (showUpdateSheet) {
+        OtaUpdateBottomSheet(
+            onDismiss = { showUpdateSheet = false },
+            forceCheck = true,
+        )
+    }
 
     if (showThermalDefaultSheet && thermalAvailable) {
         ThermalDefaultSheet(
@@ -243,7 +252,7 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    val totalItems = 3
+                                    val totalItems = 4
 
                                     SettingsMenuItem(
                                         icon = Icons.Filled.Build,
@@ -270,6 +279,18 @@ fun SettingsScreen(
                                     )
 
                                     SettingsMenuItem(
+                                        icon = Icons.Filled.SystemUpdateAlt,
+                                        title =
+                                            androidx.compose.ui.res
+                                                .stringResource(R.string.settings_update),
+                                        subtitle =
+                                            androidx.compose.ui.res
+                                                .stringResource(R.string.settings_update_desc),
+                                        onClick = { showUpdateSheet = true },
+                                        shape = itemShapeFor(2, totalItems),
+                                    )
+
+                                    SettingsMenuItem(
                                         icon = Icons.Filled.Info,
                                         title =
                                             androidx.compose.ui.res
@@ -278,7 +299,7 @@ fun SettingsScreen(
                                             androidx.compose.ui.res
                                                 .stringResource(R.string.settings_about_desc),
                                         onClick = onNavigateToAbout,
-                                        shape = itemShapeFor(2, totalItems),
+                                        shape = itemShapeFor(3, totalItems),
                                     )
                                 }
                             }

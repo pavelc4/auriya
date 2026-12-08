@@ -586,4 +586,39 @@
     <string name="config_performance_profile">Performance Profile</string>
     <string name="config_performance_profile_sub">Choose an optimization profile for CPU, GPU, and frame pacing</string>
 
+    <string name="settings_update">System Update</string>
+    <string name="settings_update_desc">Check GitHub Releases for module and manager updates</string>
+    <string name="ota_title_available">Update Available</string>
+    <string name="ota_title_up_to_date">Up to Date</string>
+    <string name="ota_title_error">Update Check Failed</string>
+    <string name="ota_title_checking">Checking Updates</string>
+    <string name="ota_subtitle_github">GitHub Releases (pavelc4/auriya)</string>
+    <string name="ota_checking_message">Checking latest release…</string>
+    <string name="ota_checking_sub">Fetching release metadata from GitHub</string>
+    <string name="ota_up_to_date_body">Auriya v%1$s is the latest release</string>
+    <string name="ota_up_to_date_sub">No newer module or manager build is available right now.</string>
+    <string name="ota_error_headline">Could not check for updates</string>
+    <string name="ota_changelog_heading">Release Notes</string>
+    <string name="ota_changelog_empty">Open the release page on GitHub to view full release notes.</string>
+    <string name="ota_package_mode_module">Full Module (SHA-256 verified)</string>
+    <string name="ota_package_mode_apk">Manager APK</string>
+    <string name="ota_installing_busy">Updating…</string>
+    <string name="ota_action_flash_module">Flash Module Update</string>
+    <string name="ota_action_install_apk">Download &amp; Install APK</string>
+    <string name="ota_action_apk_only">APK Only</string>
+    <string name="ota_action_github">GitHub</string>
+    <string name="ota_action_later">Later</string>
+    <string name="ota_action_done">Done</string>
+    <string name="ota_action_check_again">Check Again</string>
+    <string name="ota_action_retry">Try Again</string>
+    <string name="ota_action_view_github">View Releases</string>
+    <string name="ota_action_reboot_now">Reboot Now</string>
+    <string name="ota_downloading_simple">Downloading update…</string>
+    <string name="ota_verifying_sha256">Verifying SHA-256 checksum…</string>
+    <string name="ota_flashing_module">Flashing module via %1$s…</string>
+    <string name="ota_reboot_required_title">Auriya v%1$s staged</string>
+    <string name="ota_reboot_required_sub">Reboot your device so the updated module and daemon take effect.</string>
+    <string name="ota_apk_installer_opened">Android installer opened. Finish installing the updated Manager APK.</string>
+    <string name="about_check_updates">Check for Updates</string>
+
 </resources>

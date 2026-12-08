@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
@@ -51,10 +52,12 @@ import dev.auriya.app.R
 import dev.auriya.app.data.repository.Contributor
 import dev.auriya.app.data.repository.OwnerInfo
 import dev.auriya.app.data.repository.RepoInfo
+import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
 import dev.auriya.app.ui.components.itemShapeFor
 import dev.auriya.app.ui.theme.AuriyaTokens
 import dev.auriya.app.ui.theme.GoogleSansRounded
+import dev.auriya.app.ui.update.OtaUpdateBottomSheet
 import dev.auriya.app.viewmodel.AboutViewModel
 
 private const val OWNER_LOGIN = "Pavelc4"
@@ -75,6 +78,14 @@ fun AboutScreen(
     val isLoadingInfo by viewModel.isLoading.collectAsStateWithLifecycle()
     val isLoadingOwner = isLoadingInfo
     val isLoadingContributors = isLoadingInfo
+    var showUpdateSheet by remember { mutableStateOf(false) }
+
+    if (showUpdateSheet) {
+        OtaUpdateBottomSheet(
+            onDismiss = { showUpdateSheet = false },
+            forceCheck = true,
+        )
+    }
 
     // Filter out repo owner and automated bot accounts
     val filteredContributors =
@@ -166,6 +177,7 @@ fun AboutScreen(
                     AuriyaHeroCard(
                         repoInfo = repoInfo,
                         isLoading = isLoadingInfo,
+                        onCheckUpdates = { showUpdateSheet = true },
                     )
                 }
 
@@ -324,12 +336,17 @@ fun AboutScreen(
 private fun AuriyaHeroCard(
     repoInfo: RepoInfo?,
     isLoading: Boolean,
+    onCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val installedVersion =
+        remember(context) {
+            OtaUpdateManager.getInstance(context).readAppVersionName().trimStart('v', 'V')
+        }
     val cleanVersion =
-        remember(repoInfo) {
-            val raw = repoInfo?.version ?: "2.0.0"
-            raw.trimStart('v')
+        remember(repoInfo, installedVersion) {
+            installedVersion.takeIf { it != "0.0.0" } ?: (repoInfo?.version ?: "2.2.2").trimStart('v')
         }
 
     Surface(
@@ -345,7 +362,6 @@ private fun AuriyaHeroCard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Top Row: App Icon + App Name & Tagline
-            val context = LocalContext.current
             val appIconBitmap =
                 remember(context) {
                     try {
@@ -417,19 +433,45 @@ private fun AuriyaHeroCard(
                 }
             }
 
-            // Version Capsule Pill (Prominent left-aligned, compact)
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = if (isLoading || repoInfo == null) "Version v2.0.0" else "Version v$cleanVersion",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
+                // Version Capsule Pill (Prominent left-aligned, compact)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = if (isLoading && cleanVersion.isBlank()) "Version v2.2.2" else "Version v$cleanVersion",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = onCheckUpdates,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SystemUpdateAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.about_check_updates),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
 
             // Compact Technology Capsule Pills (Sleek FlowRow)
