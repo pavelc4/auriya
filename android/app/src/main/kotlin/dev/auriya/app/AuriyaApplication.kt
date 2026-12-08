@@ -8,9 +8,9 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.topjohnwu.superuser.Shell
+import dev.auriya.app.util.HttpUrlConnectionFetcher
 import dev.auriya.app.util.LocaleHelper
 
 class AuriyaApplication :
@@ -53,6 +53,6 @@ class AuriyaApplication :
                     .directory(cacheDir.resolve("image_cache"))
                     .maxSizeBytes(32L * 1024 * 1024)
                     .build()
-            }.components { add(OkHttpNetworkFetcherFactory()) }
+            }.components { add(HttpUrlConnectionFetcher.Factory()) }
             .build()
 }
