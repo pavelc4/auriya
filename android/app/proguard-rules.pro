@@ -6,14 +6,6 @@
 
 -dontwarn org.jetbrains.annotations.**
 
-# Keep manifest-referenced components from being renamed/repackaged
--keep class dev.auriya.app.AuriyaApplication
--keep class dev.auriya.app.MainActivity
--keep class dev.auriya.app.receiver.AuriyaActionReceiver
--keep class dev.auriya.app.service.AuriyaTileService
--keep class dev.auriya.app.service.BenchmarkRecordingService
--keep class dev.auriya.app.service.OverlayService
-
 # Strip source file name and line numbers from release dex
 -renamesourcefileattribute SourceFile
 
