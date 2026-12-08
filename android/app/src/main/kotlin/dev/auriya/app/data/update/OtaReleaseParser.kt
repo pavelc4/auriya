@@ -50,6 +50,7 @@ data class ReleaseUpdate(
     val moduleZip: ReleaseAsset?,
     val sha256Asset: ReleaseAsset?,
     val managerApk: ReleaseAsset?,
+    val changelogAsset: ReleaseAsset? = null,
 )
 
 sealed interface OtaTarget {
@@ -116,6 +117,10 @@ fun parseGithubReleaseJson(json: String): ReleaseUpdate? {
         managerApk =
             rawAssets.firstOrNull { it.name.equals("auriya-app.apk", ignoreCase = true) }
                 ?: rawAssets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) },
+        changelogAsset =
+            rawAssets.firstOrNull { it.name.equals("RELEASE.md", ignoreCase = true) }
+                ?: rawAssets.firstOrNull { it.name.equals("CHANGELOG.md", ignoreCase = true) }
+                ?: rawAssets.firstOrNull { it.name.endsWith(".md", ignoreCase = true) },
     )
 }
 
@@ -202,6 +207,21 @@ fun computeSha256Hex(input: InputStream): String {
         digest.update(buffer, 0, read)
     }
     return digest.digest().toHexString()
+}
+
+/** Strips build suffixes such as `-debug` so headers show the release version only. */
+fun cleanDisplayVersion(raw: String): String =
+    SemVer.parse(raw)?.toString()
+        ?: raw
+            .trim()
+            .trimStart('v', 'V')
+            .substringBefore('-')
+            .ifEmpty { "0.0.0" }
+
+fun isMarkdownReleaseUrl(url: String): Boolean {
+    if (!isSafeGithubUrl(url)) return false
+    val path = runCatching { URI(url).path }.getOrNull() ?: return false
+    return path.endsWith(".md", ignoreCase = true)
 }
 
 fun formatBytes(bytes: Long): String {
