@@ -94,9 +94,17 @@ class AppPrefs private constructor(
         }
     }
 
-    suspend fun readOtaPrefs(): Pair<Long, String> {
-        val prefs = dataStore.data.first()
-        return (prefs[KEY_LAST_UPDATE_CHECK_MS] ?: 0L) to (prefs[KEY_SNOOZED_UPDATE_TAG] ?: "")
+    suspend fun shouldAutoCheckOta(
+        nowMs: Long,
+        cooldownMs: Long,
+    ): Boolean {
+        val lastCheck = dataStore.data.first()[KEY_LAST_UPDATE_CHECK_MS] ?: 0L
+        return (nowMs - lastCheck) >= cooldownMs
+    }
+
+    suspend fun isUpdateTagSnoozed(tag: String): Boolean {
+        if (tag.isEmpty()) return false
+        return dataStore.data.first()[KEY_SNOOZED_UPDATE_TAG] == tag
     }
 
     companion object {

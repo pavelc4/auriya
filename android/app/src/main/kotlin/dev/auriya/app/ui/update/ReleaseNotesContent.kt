@@ -2,7 +2,6 @@ package dev.auriya.app.ui.update
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -27,37 +25,42 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastForEach
 import dev.auriya.app.data.update.isSafeGithubUrl
 
-private sealed interface ReleaseMdBlock {
+private val QuoteShape = RoundedCornerShape(10.dp)
+private val CodeShape = RoundedCornerShape(12.dp)
+
+private sealed interface StyledMdBlock {
     data class Heading(
         val level: Int,
-        val text: String,
-    ) : ReleaseMdBlock
+        val text: AnnotatedString,
+    ) : StyledMdBlock
 
     data class Paragraph(
-        val text: String,
-    ) : ReleaseMdBlock
+        val text: AnnotatedString,
+    ) : StyledMdBlock
 
     data class Bullet(
         val marker: String,
-        val text: String,
+        val text: AnnotatedString,
         val indent: Int,
-    ) : ReleaseMdBlock
+    ) : StyledMdBlock
 
     data class Quote(
-        val text: String,
-    ) : ReleaseMdBlock
+        val text: AnnotatedString,
+    ) : StyledMdBlock
 
     data class Code(
         val text: String,
-    ) : ReleaseMdBlock
+    ) : StyledMdBlock
 
-    data object Rule : ReleaseMdBlock
+    data object Rule : StyledMdBlock
 }
 
 private val HTML_COMMENT_REGEX = Regex("<!--.*?-->")
 private val HTML_TAG_REGEX = Regex("</?[a-zA-Z][^>]*>")
+private val BR_TAG_REGEX = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
 private val HEADING_REGEX = Regex("""^(#{1,6})\s+(.*?)\s*#*\s*$""")
 private val BULLET_REGEX = Regex("""^(\s*)[-*+]\s+(?:\[[ xX]]\s+)?(.*)$""")
 private val NUMBERED_REGEX = Regex("""^(\s*)(\d+[.)])\s+(.*)$""")
@@ -70,26 +73,31 @@ fun ReleaseNotesContent(
     markdown: String,
     modifier: Modifier = Modifier,
 ) {
-    val blocks = remember(markdown) { parseReleaseMarkdown(markdown) }
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
     val strongColor = MaterialTheme.colorScheme.onSurface
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
 
+    val blocks =
+        remember(markdown, strongColor, linkColor, codeBg) {
+            parseReleaseMarkdown(markdown, strongColor, linkColor, codeBg)
+        }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        blocks.forEach { block ->
+        blocks.fastForEach { block ->
             when (block) {
-                is ReleaseMdBlock.Heading -> {
+                is StyledMdBlock.Heading -> {
                     val style =
-                        when {
-                            block.level <= 2 -> MaterialTheme.typography.titleSmall
-                            else -> MaterialTheme.typography.labelLarge
+                        if (block.level <= 2) {
+                            MaterialTheme.typography.titleSmall
+                        } else {
+                            MaterialTheme.typography.labelLarge
                         }
                     Text(
-                        text = buildInlineMarkdown(block.text, strongColor, linkColor, codeBg),
+                        text = block.text,
                         style = style,
                         fontWeight = FontWeight.Bold,
                         color = strongColor,
@@ -97,15 +105,15 @@ fun ReleaseNotesContent(
                     )
                 }
 
-                is ReleaseMdBlock.Paragraph -> {
+                is StyledMdBlock.Paragraph -> {
                     Text(
-                        text = buildInlineMarkdown(block.text, strongColor, linkColor, codeBg),
+                        text = block.text,
                         style = MaterialTheme.typography.bodyMedium,
                         color = textColor,
                     )
                 }
 
-                is ReleaseMdBlock.Bullet -> {
+                is StyledMdBlock.Bullet -> {
                     Row(
                         modifier =
                             Modifier
@@ -120,7 +128,7 @@ fun ReleaseNotesContent(
                             color = strongColor,
                         )
                         Text(
-                            text = buildInlineMarkdown(block.text, strongColor, linkColor, codeBg),
+                            text = block.text,
                             style = MaterialTheme.typography.bodyMedium,
                             color = textColor,
                             modifier = Modifier.weight(1f),
@@ -128,42 +136,34 @@ fun ReleaseNotesContent(
                     }
                 }
 
-                is ReleaseMdBlock.Quote -> {
-                    Box(
+                is StyledMdBlock.Quote -> {
+                    Text(
+                        text = block.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = textColor,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(codeBg)
+                                .background(codeBg, QuoteShape)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = buildInlineMarkdown(block.text, strongColor, linkColor, codeBg),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = textColor,
-                        )
-                    }
+                    )
                 }
 
-                is ReleaseMdBlock.Code -> {
-                    Box(
+                is StyledMdBlock.Code -> {
+                    Text(
+                        text = block.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = strongColor,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(codeBg)
+                                .background(codeBg, CodeShape)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = block.text,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = strongColor,
-                        )
-                    }
+                    )
                 }
 
-                ReleaseMdBlock.Rule -> {
+                StyledMdBlock.Rule -> {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 4.dp),
                         color = MaterialTheme.colorScheme.outlineVariant,
@@ -174,13 +174,20 @@ fun ReleaseNotesContent(
     }
 }
 
-private fun parseReleaseMarkdown(markdown: String): List<ReleaseMdBlock> {
-    val blocks = mutableListOf<ReleaseMdBlock>()
+private fun parseReleaseMarkdown(
+    markdown: String,
+    strongColor: Color,
+    linkColor: Color,
+    codeBg: Color,
+): List<StyledMdBlock> {
+    val blocks = mutableListOf<StyledMdBlock>()
     val paragraph = StringBuilder()
+
+    fun inline(raw: String): AnnotatedString = buildInlineMarkdown(raw, strongColor, linkColor, codeBg)
 
     fun flushParagraph() {
         val text = paragraph.toString().trim()
-        if (text.isNotEmpty()) blocks += ReleaseMdBlock.Paragraph(text)
+        if (text.isNotEmpty()) blocks += StyledMdBlock.Paragraph(inline(text))
         paragraph.clear()
     }
 
@@ -197,9 +204,7 @@ private fun parseReleaseMarkdown(markdown: String): List<ReleaseMdBlock> {
                 code.append(lines[index])
                 index++
             }
-            if (code.isNotEmpty()) {
-                blocks += ReleaseMdBlock.Code(code.toString())
-            }
+            if (code.isNotEmpty()) blocks += StyledMdBlock.Code(code.toString())
             index++
             continue
         }
@@ -207,7 +212,7 @@ private fun parseReleaseMarkdown(markdown: String): List<ReleaseMdBlock> {
         val cleaned =
             raw
                 .replace(HTML_COMMENT_REGEX, "")
-                .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), " ")
+                .replace(BR_TAG_REGEX, " ")
                 .replace(HTML_TAG_REGEX, "")
                 .replace("&nbsp;", " ")
                 .replace("&amp;", "&")
@@ -218,28 +223,28 @@ private fun parseReleaseMarkdown(markdown: String): List<ReleaseMdBlock> {
             cleaned.isBlank() -> flushParagraph()
             RULE_REGEX.matches(cleaned) -> {
                 flushParagraph()
-                blocks += ReleaseMdBlock.Rule
+                blocks += StyledMdBlock.Rule
             }
             HEADING_REGEX.matches(cleaned) -> {
                 flushParagraph()
                 val match = HEADING_REGEX.find(cleaned)!!
-                blocks += ReleaseMdBlock.Heading(match.groupValues[1].length, match.groupValues[2].trim())
+                blocks += StyledMdBlock.Heading(match.groupValues[1].length, inline(match.groupValues[2].trim()))
             }
             BULLET_REGEX.matches(cleaned) -> {
                 flushParagraph()
                 val match = BULLET_REGEX.find(cleaned)!!
                 val indent = (match.groupValues[1].length / 2).coerceAtMost(3)
-                blocks += ReleaseMdBlock.Bullet("•", match.groupValues[2].trim(), indent)
+                blocks += StyledMdBlock.Bullet("•", inline(match.groupValues[2].trim()), indent)
             }
             NUMBERED_REGEX.matches(cleaned) -> {
                 flushParagraph()
                 val match = NUMBERED_REGEX.find(cleaned)!!
                 val indent = (match.groupValues[1].length / 2).coerceAtMost(3)
-                blocks += ReleaseMdBlock.Bullet(match.groupValues[2], match.groupValues[3].trim(), indent)
+                blocks += StyledMdBlock.Bullet(match.groupValues[2], inline(match.groupValues[3].trim()), indent)
             }
             cleaned.trimStart().startsWith(">") -> {
                 flushParagraph()
-                blocks += ReleaseMdBlock.Quote(cleaned.trimStart().removePrefix(">").trim())
+                blocks += StyledMdBlock.Quote(inline(cleaned.trimStart().removePrefix(">").trim()))
             }
             else -> {
                 if (paragraph.isNotEmpty()) paragraph.append(' ')
@@ -267,13 +272,7 @@ private fun buildInlineMarkdown(
             val token = match.value
             when {
                 token.startsWith("`") && token.endsWith("`") -> {
-                    withStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Monospace,
-                            background = codeBg,
-                            color = strongColor,
-                        ),
-                    ) {
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, color = strongColor)) {
                         append(token.substring(1, token.length - 1))
                     }
                 }
@@ -283,39 +282,38 @@ private fun buildInlineMarkdown(
                         append(token.substring(2, token.length - 2))
                     }
                 }
-                token.startsWith("[") -> {
-                    val split = token.indexOf("](")
-                    if (split > 0) {
-                        val label = token.substring(1, split)
-                        val url = token.substring(split + 2, token.length - 1)
-                        if (isSafeGithubUrl(url)) {
-                            withLink(
-                                LinkAnnotation.Url(
-                                    url = url,
-                                    styles =
-                                        TextLinkStyles(
-                                            style =
-                                                SpanStyle(
-                                                    color = linkColor,
-                                                    textDecoration = TextDecoration.Underline,
-                                                ),
-                                        ),
-                                ),
-                            ) {
-                                append(label)
-                            }
-                        } else {
-                            append(label)
-                        }
-                    } else {
-                        append(token)
-                    }
-                }
+                token.startsWith("[") -> appendMarkdownLink(token, linkColor)
                 else -> append(token)
             }
             cursor = match.range.last + 1
         }
-        if (cursor < text.length) {
-            append(text.substring(cursor))
-        }
+        if (cursor < text.length) append(text.substring(cursor))
     }
+
+private fun AnnotatedString.Builder.appendMarkdownLink(
+    token: String,
+    linkColor: Color,
+) {
+    val split = token.indexOf("](")
+    if (split <= 0) {
+        append(token)
+        return
+    }
+    val label = token.substring(1, split)
+    val url = token.substring(split + 2, token.length - 1)
+    if (!isSafeGithubUrl(url)) {
+        append(label)
+        return
+    }
+    withLink(
+        LinkAnnotation.Url(
+            url = url,
+            styles =
+                TextLinkStyles(
+                    style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+                ),
+        ),
+    ) {
+        append(label)
+    }
+}

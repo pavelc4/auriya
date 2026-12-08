@@ -28,7 +28,7 @@ import dev.auriya.app.data.DarkThemeMode
 import dev.auriya.app.data.NavMode
 import dev.auriya.app.data.NavType
 import dev.auriya.app.data.update.AUTO_UPDATE_COOLDOWN_MS
-import dev.auriya.app.data.update.OtaCheckState
+import dev.auriya.app.data.update.OtaSheetState
 import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.ui.components.AuriyaBottomBar
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
@@ -144,17 +144,16 @@ fun AuriyaNavigation(
                 val appPrefs = remember(context) { AppPrefs.getInstance(context) }
                 val updateManager = remember(context) { OtaUpdateManager.getInstance(context) }
                 var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
-                var startupAvailableUpdate by remember { mutableStateOf<OtaCheckState.Available?>(null) }
+                var startupAvailableUpdate by remember { mutableStateOf<OtaSheetState.Available?>(null) }
 
                 LaunchedEffect(Unit) {
                     if (startupUpdateChecked) return@LaunchedEffect
                     startupUpdateChecked = true
                     delay(1_400L)
-                    val (lastCheckMs, snoozedTag) = appPrefs.readOtaPrefs()
                     val now = System.currentTimeMillis()
-                    if (now - lastCheckMs < AUTO_UPDATE_COOLDOWN_MS) return@LaunchedEffect
+                    if (!appPrefs.shouldAutoCheckOta(now, AUTO_UPDATE_COOLDOWN_MS)) return@LaunchedEffect
                     val result = updateManager.checkForUpdates(force = false)
-                    if (result is OtaCheckState.Available && result.release.tagName != snoozedTag) {
+                    if (result is OtaSheetState.Available && !appPrefs.isUpdateTagSnoozed(result.release.tagName)) {
                         startupAvailableUpdate = result
                     }
                 }

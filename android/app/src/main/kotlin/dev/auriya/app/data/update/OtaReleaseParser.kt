@@ -1,6 +1,5 @@
 package dev.auriya.app.data.update
 
-import androidx.compose.runtime.Immutable
 import java.io.InputStream
 import java.net.URI
 import java.security.MessageDigest
@@ -8,7 +7,6 @@ import java.util.Locale
 
 private const val DEFAULT_RELEASES_URL = "https://github.com/pavelc4/auriya/releases/latest"
 
-@Immutable
 data class SemVer(
     val major: Int,
     val minor: Int,
@@ -35,14 +33,12 @@ data class SemVer(
     }
 }
 
-@Immutable
 data class ReleaseAsset(
     val name: String,
     val downloadUrl: String,
     val sizeBytes: Long,
 )
 
-@Immutable
 data class ReleaseUpdate(
     val tagName: String,
     val version: String,
@@ -55,6 +51,31 @@ data class ReleaseUpdate(
     val sha256Asset: ReleaseAsset?,
     val managerApk: ReleaseAsset?,
 )
+
+sealed interface OtaTarget {
+    data class ModuleZip(
+        val zip: ReleaseAsset,
+        val sha256: ReleaseAsset?,
+    ) : OtaTarget
+
+    data class ManagerApk(
+        val apk: ReleaseAsset,
+    ) : OtaTarget
+
+    data class BrowserRelease(
+        val url: String,
+    ) : OtaTarget
+}
+
+fun resolvePrimaryTarget(
+    release: ReleaseUpdate,
+    hasRoot: Boolean,
+): OtaTarget =
+    when {
+        hasRoot && release.moduleZip != null -> OtaTarget.ModuleZip(release.moduleZip, release.sha256Asset)
+        release.managerApk != null -> OtaTarget.ManagerApk(release.managerApk)
+        else -> OtaTarget.BrowserRelease(release.htmlUrl)
+    }
 
 fun parseGithubReleaseJson(json: String): ReleaseUpdate? {
     val root = JsonParser.parse(json) as? JsonValue.Obj ?: return null
@@ -69,29 +90,18 @@ fun parseGithubReleaseJson(json: String): ReleaseUpdate? {
             ?: DEFAULT_RELEASES_URL
     val publishedAt = root.string("published_at")?.trim().orEmpty()
 
-    val rawAssets = root.array("assets")?.items.orEmpty().mapNotNull { item ->
-        val obj = item as? JsonValue.Obj ?: return@mapNotNull null
-        val name = obj.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-        val url = obj.string("browser_download_url")?.trim()?.takeIf { isSafeGithubUrl(it) } ?: return@mapNotNull null
-        val size = obj.long("size") ?: 0L
-        ReleaseAsset(name = name, downloadUrl = url, sizeBytes = size)
-    }
+    val rawAssets =
+        root.array("assets")?.items.orEmpty().mapNotNull { item ->
+            val obj = item as? JsonValue.Obj ?: return@mapNotNull null
+            val name = obj.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val url = obj.string("browser_download_url")?.trim()?.takeIf { isSafeGithubUrl(it) } ?: return@mapNotNull null
+            val size = obj.long("size") ?: 0L
+            ReleaseAsset(name = name, downloadUrl = url, sizeBytes = size)
+        }
 
     val moduleZip =
         rawAssets.firstOrNull { it.name.endsWith("-release.zip", ignoreCase = true) }
             ?: rawAssets.firstOrNull { it.name.endsWith(".zip", ignoreCase = true) }
-
-    val sha256Asset =
-        if (moduleZip != null) {
-            rawAssets.firstOrNull { it.name.equals("${moduleZip.name}.sha256", ignoreCase = true) }
-        } else {
-            null
-        } ?: rawAssets.firstOrNull { it.name.endsWith(".zip.sha256", ignoreCase = true) }
-            ?: rawAssets.firstOrNull { it.name.endsWith(".sha256", ignoreCase = true) }
-
-    val managerApk =
-        rawAssets.firstOrNull { it.name.equals("auriya-app.apk", ignoreCase = true) }
-            ?: rawAssets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
 
     return ReleaseUpdate(
         tagName = tagName,
@@ -102,9 +112,22 @@ fun parseGithubReleaseJson(json: String): ReleaseUpdate? {
         htmlUrl = htmlUrl,
         publishedAt = publishedAt,
         moduleZip = moduleZip,
-        sha256Asset = sha256Asset,
-        managerApk = managerApk,
+        sha256Asset = findSha256Asset(rawAssets, moduleZip?.name),
+        managerApk =
+            rawAssets.firstOrNull { it.name.equals("auriya-app.apk", ignoreCase = true) }
+                ?: rawAssets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) },
     )
+}
+
+private fun findSha256Asset(
+    assets: List<ReleaseAsset>,
+    zipName: String?,
+): ReleaseAsset? {
+    if (zipName != null) {
+        assets.firstOrNull { it.name.equals("$zipName.sha256", ignoreCase = true) }?.let { return it }
+    }
+    return assets.firstOrNull { it.name.endsWith(".zip.sha256", ignoreCase = true) }
+        ?: assets.firstOrNull { it.name.endsWith(".sha256", ignoreCase = true) }
 }
 
 fun parseFallbackUpdateJson(json: String): ReleaseUpdate? {
@@ -141,15 +164,12 @@ fun isUpdateAvailable(
     val localSemVer = SemVer.parse(installedVersion) ?: return false
     val remoteSemVer = SemVer.parse(remote.version) ?: return false
     val semVerCmp = remoteSemVer.compareTo(localSemVer)
-    if (semVerCmp > 0) return true
-    if (semVerCmp < 0) return false
+    if (semVerCmp != 0) return semVerCmp > 0
 
     // Gradle encodes semver as MAJOR*10000+MINOR*100+PATCH (>= 10000), while module.prop uses git commit count.
-    val remoteCode = remote.versionCode
-    if (remoteCode != null && installedModuleVersionCode != null && installedModuleVersionCode < 10_000) {
-        return remoteCode > installedModuleVersionCode
-    }
-    return false
+    val remoteCode = remote.versionCode ?: return false
+    val localCode = installedModuleVersionCode ?: return false
+    return localCode < 10_000 && remoteCode > localCode
 }
 
 fun parseExpectedSha256(
@@ -157,24 +177,21 @@ fun parseExpectedSha256(
     expectedFileName: String? = null,
 ): String? {
     val lineRegex = Regex("""^\s*([a-fA-F0-9]{64})(?:\s+\*?(.+?))?\s*$""")
-    val candidates = mutableListOf<Pair<String, String?>>()
+    var firstHash: String? = null
     for (line in sha256FileContent.lineSequence()) {
         val match = lineRegex.matchEntire(line) ?: continue
         val hash = match.groupValues[1].lowercase(Locale.US)
-        val fileName = match.groupValues[2].trim().substringAfterLast('/').takeIf { it.isNotEmpty() }
-        candidates += hash to fileName
+        if (firstHash == null) firstHash = hash
+        if (!expectedFileName.isNullOrBlank()) {
+            val fileName = match.groupValues[2].trim().substringAfterLast('/')
+            if (fileName == expectedFileName) return hash
+        }
     }
-    if (candidates.isEmpty()) return null
-    if (!expectedFileName.isNullOrBlank()) {
-        candidates.firstOrNull { it.second == expectedFileName }?.let { return it.first }
-    }
-    return candidates.first().first
+    return firstHash
 }
 
-fun computeSha256Hex(bytes: ByteArray): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-    return digest.toHexString()
-}
+fun computeSha256Hex(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 
 fun computeSha256Hex(input: InputStream): String {
     val digest = MessageDigest.getInstance("SHA-256")
@@ -193,8 +210,7 @@ fun formatBytes(bytes: Long): String {
     if (kb < 1024.0) {
         return String.format(Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
     }
-    val mb = kb / 1024.0
-    return String.format(Locale.US, "%.1f MB", mb)
+    return String.format(Locale.US, "%.1f MB", kb / 1024.0)
 }
 
 fun isSafeGithubUrl(url: String): Boolean {

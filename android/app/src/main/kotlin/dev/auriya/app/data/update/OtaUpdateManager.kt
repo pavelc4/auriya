@@ -2,15 +2,11 @@ package dev.auriya.app.data.update
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
 import dev.auriya.app.data.AppPrefs
 import dev.auriya.app.data.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -27,52 +23,42 @@ private const val OTA_LOG_FILE = "/data/local/tmp/auriya-ota.log"
 private const val MEMORY_CACHE_TTL_MS = 15L * 60L * 1000L
 const val AUTO_UPDATE_COOLDOWN_MS = 6L * 60L * 60L * 1000L
 
-@Immutable
-sealed interface OtaCheckState {
-    data object Idle : OtaCheckState
-
-    data object Checking : OtaCheckState
+sealed interface OtaSheetState {
+    data object Checking : OtaSheetState
 
     data class UpToDate(
         val installedVersion: String,
-    ) : OtaCheckState
+    ) : OtaSheetState
+
+    data class CheckFailed(
+        val message: String,
+    ) : OtaSheetState
 
     data class Available(
         val release: ReleaseUpdate,
         val installedVersion: String,
-        val hasRoot: Boolean,
-    ) : OtaCheckState
-
-    data class Error(
-        val message: String,
-    ) : OtaCheckState
-}
-
-@Immutable
-sealed interface OtaInstallState {
-    data object Idle : OtaInstallState
+        val primaryTarget: OtaTarget,
+        val secondaryApk: ReleaseAsset?,
+        val errorMessage: String? = null,
+    ) : OtaSheetState
 
     data class Downloading(
-        val progress: Float,
-        val downloadedBytes: Long,
-        val totalBytes: Long,
-    ) : OtaInstallState
+        val assetName: String,
+    ) : OtaSheetState
 
-    data object Verifying : OtaInstallState
+    data class Verifying(
+        val assetName: String,
+    ) : OtaSheetState
 
     data class Flashing(
         val managerName: String,
-    ) : OtaInstallState
+    ) : OtaSheetState
 
     data class RebootRequired(
         val version: String,
-    ) : OtaInstallState
+    ) : OtaSheetState
 
-    data object ApkInstallerOpened : OtaInstallState
-
-    data class Failed(
-        val message: String,
-    ) : OtaInstallState
+    data object ApkInstallerOpened : OtaSheetState
 }
 
 private data class InstalledVersionInfo(
@@ -102,7 +88,7 @@ class OtaUpdateManager private constructor(
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: "0.0.0"
 
-    suspend fun checkForUpdates(force: Boolean = false): OtaCheckState =
+    suspend fun checkForUpdates(force: Boolean = false): OtaSheetState =
         withContext(Dispatchers.IO) {
             val installed = readInstalledVersion(allowRootPrompt = force)
             val now = System.currentTimeMillis()
@@ -115,7 +101,7 @@ class OtaUpdateManager private constructor(
 
             val release =
                 fetchLatestRelease().getOrElse { err ->
-                    return@withContext OtaCheckState.Error(
+                    return@withContext OtaSheetState.CheckFailed(
                         err.message ?: "Unable to check GitHub Releases",
                     )
                 }
@@ -126,90 +112,54 @@ class OtaUpdateManager private constructor(
             mapReleaseToState(release, installed, hasRoot)
         }
 
-    fun downloadAndInstallModule(release: ReleaseUpdate): Flow<OtaInstallState> =
-        flow {
-            val zipAsset = release.moduleZip
-            if (zipAsset == null) {
-                emit(OtaInstallState.Failed("Module zip asset was not found in this release."))
-                return@flow
-            }
+    suspend fun installModuleZip(
+        available: OtaSheetState.Available,
+        zip: ReleaseAsset,
+        sha256Asset: ReleaseAsset?,
+        onPhase: (OtaSheetState) -> Unit,
+        onProgress: (Float, Long, Long) -> Unit,
+    ): OtaSheetState =
+        withContext(Dispatchers.IO) {
             if (!RootShell.hasRoot()) {
-                emit(OtaInstallState.Failed("Root access is required to flash the module package."))
-                return@flow
+                return@withContext available.copy(errorMessage = "Root access is required to flash the module package.")
             }
 
-            val otaDir = File(context.cacheDir, "ota").apply { mkdirs() }
-            val tempPart = File(otaDir, "${zipAsset.name}.part")
-            val downloadedZip = File(otaDir, zipAsset.name)
-            tempPart.delete()
-            downloadedZip.delete()
+            onPhase(OtaSheetState.Downloading(zip.name))
+            val downloadedZip =
+                runCatching {
+                    downloadToOtaCache(zip, zip.name, onProgress)
+                }.getOrElse { err ->
+                    return@withContext available.copy(
+                        errorMessage = "Download failed: ${err.message ?: "network error"}",
+                    )
+                }
 
-            try {
-                downloadAsset(zipAsset.downloadUrl, zipAsset.sizeBytes, tempPart) { downloaded, total ->
-                    val progress =
-                        if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-                    emit(OtaInstallState.Downloading(progress, downloaded, total))
-                }
-                if (!tempPart.renameTo(downloadedZip)) {
-                    tempPart.copyTo(downloadedZip, overwrite = true)
-                    tempPart.delete()
-                }
-            } catch (e: Exception) {
-                tempPart.delete()
+            onPhase(OtaSheetState.Verifying(zip.name))
+            val shaMismatch = verifySha256IfPresent(downloadedZip, zip.name, sha256Asset)
+            if (shaMismatch != null) {
                 downloadedZip.delete()
-                emit(OtaInstallState.Failed("Download failed: ${e.message ?: "network error"}"))
-                return@flow
-            }
-
-            emit(OtaInstallState.Verifying)
-            val shaAsset = release.sha256Asset
-            if (shaAsset != null) {
-                val shaResult = fetchText(shaAsset.downloadUrl)
-                if (shaResult.isSuccess) {
-                    val expected = parseExpectedSha256(shaResult.getOrNull().orEmpty(), zipAsset.name)
-                    if (expected != null) {
-                        val actual =
-                            FileInputStream(downloadedZip).use { input ->
-                                computeSha256Hex(input)
-                            }
-                        if (!actual.equals(expected, ignoreCase = true)) {
-                            downloadedZip.delete()
-                            emit(
-                                OtaInstallState.Failed(
-                                    "SHA-256 verification failed for ${zipAsset.name}. Please try again.",
-                                ),
-                            )
-                            return@flow
-                        }
-                    }
-                }
+                return@withContext available.copy(errorMessage = shaMismatch)
             }
 
             val installer = detectRootInstaller()
             if (installer == null) {
-                emit(
-                    OtaInstallState.Failed(
-                        "No supported root module installer (ksud, apd, or magisk) was found.",
-                    ),
+                downloadedZip.delete()
+                return@withContext available.copy(
+                    errorMessage = "No supported root module installer (ksud, apd, or magisk) was found.",
                 )
-                return@flow
             }
 
-            emit(OtaInstallState.Flashing(installer.displayName))
-
+            onPhase(OtaSheetState.Flashing(installer.displayName))
             val staged =
                 runCatching {
                     FileInputStream(downloadedZip).use { input ->
-                        RootShell.openOutputStream(OTA_TEMP_ZIP).use { output ->
-                            input.copyTo(output)
-                        }
+                        RootShell.openOutputStream(OTA_TEMP_ZIP).use { output -> input.copyTo(output) }
                     }
                 }.isSuccess
             downloadedZip.delete()
 
             if (!staged) {
-                emit(OtaInstallState.Failed("Could not stage update package to $OTA_TEMP_ZIP."))
-                return@flow
+                return@withContext available.copy(errorMessage = "Could not stage update package to $OTA_TEMP_ZIP.")
             }
 
             // Detach module installation because customize.sh runs pm install on this package and replaces it mid-run.
@@ -217,23 +167,18 @@ class OtaUpdateManager private constructor(
                 "rm -f $OTA_STATUS_FILE $OTA_LOG_FILE && " +
                     "nohup sh -c '${installer.command} $OTA_TEMP_ZIP >$OTA_LOG_FILE 2>&1; " +
                     "echo \$? >$OTA_STATUS_FILE' </dev/null >/dev/null 2>&1 &"
-            val launchExit = RootShell.exec(launchCmd)
-            if (launchExit != 0) {
+            if (RootShell.exec(launchCmd) != 0) {
                 RootShell.exec("rm -f $OTA_TEMP_ZIP")
-                emit(OtaInstallState.Failed("Failed to start ${installer.displayName} installer."))
-                return@flow
+                return@withContext available.copy(errorMessage = "Failed to start ${installer.displayName} installer.")
             }
 
-            val statusCode = waitForDetachedInstallStatus()
+            val exitCode = waitForDetachedInstallStatus()
             RootShell.exec("rm -f $OTA_TEMP_ZIP")
-
-            when (statusCode) {
-                0 -> emit(OtaInstallState.RebootRequired(release.version))
+            when (exitCode) {
+                0 -> OtaSheetState.RebootRequired(available.release.version)
                 null ->
-                    emit(
-                        OtaInstallState.Failed(
-                            "Installer timed out. Check $OTA_LOG_FILE or flash the zip in your root manager.",
-                        ),
+                    available.copy(
+                        errorMessage = "Installer timed out. Check $OTA_LOG_FILE or flash the zip in your root manager.",
                     )
                 else -> {
                     val logTail =
@@ -243,54 +188,31 @@ class OtaUpdateManager private constructor(
                             ?.takeLast(4)
                             ?.joinToString("\n")
                             ?.takeIf { it.isNotBlank() }
-                    emit(
-                        OtaInstallState.Failed(
-                            logTail ?: "Module installer exited with code $statusCode.",
-                        ),
+                    available.copy(errorMessage = logTail ?: "Module installer exited with code $exitCode.")
+                }
+            }
+        }
+
+    suspend fun installApk(
+        available: OtaSheetState.Available,
+        apk: ReleaseAsset,
+        onPhase: (OtaSheetState) -> Unit,
+        onProgress: (Float, Long, Long) -> Unit,
+    ): OtaSheetState =
+        withContext(Dispatchers.IO) {
+            onPhase(OtaSheetState.Downloading(apk.name))
+            val apkFile =
+                runCatching {
+                    downloadToOtaCache(apk, "auriya-app.apk", onProgress)
+                }.getOrElse { err ->
+                    return@withContext available.copy(
+                        errorMessage = "APK download failed: ${err.message ?: "network error"}",
                     )
                 }
-            }
-        }.flowOn(Dispatchers.IO)
-
-    fun downloadAndInstallApk(release: ReleaseUpdate): Flow<OtaInstallState> =
-        flow {
-            val apkAsset = release.managerApk
-            if (apkAsset == null) {
-                emit(OtaInstallState.Failed("APK asset was not found in this release."))
-                return@flow
-            }
-
-            val otaDir = File(context.cacheDir, "ota").apply { mkdirs() }
-            val tempPart = File(otaDir, "${apkAsset.name}.part")
-            val apkFile = File(otaDir, "auriya-app.apk")
-            tempPart.delete()
-            apkFile.delete()
-
-            try {
-                downloadAsset(apkAsset.downloadUrl, apkAsset.sizeBytes, tempPart) { downloaded, total ->
-                    val progress =
-                        if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-                    emit(OtaInstallState.Downloading(progress, downloaded, total))
-                }
-                if (!tempPart.renameTo(apkFile)) {
-                    tempPart.copyTo(apkFile, overwrite = true)
-                    tempPart.delete()
-                }
-            } catch (e: Exception) {
-                tempPart.delete()
-                apkFile.delete()
-                emit(OtaInstallState.Failed("APK download failed: ${e.message ?: "network error"}"))
-                return@flow
-            }
 
             val launched =
                 runCatching {
-                    val uri =
-                        FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            apkFile,
-                        )
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
                     val intent =
                         Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(uri, "application/vnd.android.package-archive")
@@ -300,68 +222,62 @@ class OtaUpdateManager private constructor(
                 }.isSuccess
 
             if (launched) {
-                emit(OtaInstallState.ApkInstallerOpened)
+                OtaSheetState.ApkInstallerOpened
             } else {
-                emit(OtaInstallState.Failed("Unable to launch Android package installer."))
+                available.copy(errorMessage = "Unable to launch Android package installer.")
             }
-        }.flowOn(Dispatchers.IO)
+        }
 
     suspend fun rebootDevice(): Boolean =
         withContext(Dispatchers.IO) {
-            if (!RootShell.hasRoot()) return@withContext false
-            RootShell.exec("svc power reboot || reboot") == 0
+            RootShell.hasRoot() && RootShell.exec("svc power reboot || reboot") == 0
         }
 
     private fun mapReleaseToState(
         release: ReleaseUpdate,
         installed: InstalledVersionInfo,
         hasRoot: Boolean,
-    ): OtaCheckState {
-        val available = isUpdateAvailable(installed.version, installed.moduleVersionCode, release)
-        return if (available) {
-            OtaCheckState.Available(
-                release = release,
-                installedVersion = installed.version,
-                hasRoot = hasRoot,
-            )
-        } else {
-            OtaCheckState.UpToDate(installedVersion = installed.version)
+    ): OtaSheetState {
+        if (!isUpdateAvailable(installed.version, installed.moduleVersionCode, release)) {
+            return OtaSheetState.UpToDate(installedVersion = installed.version)
         }
+        val primaryTarget = resolvePrimaryTarget(release, hasRoot)
+        val secondaryApk = if (primaryTarget is OtaTarget.ModuleZip) release.managerApk else null
+        return OtaSheetState.Available(
+            release = release,
+            installedVersion = installed.version,
+            primaryTarget = primaryTarget,
+            secondaryApk = secondaryApk,
+        )
     }
 
     private fun readInstalledVersion(allowRootPrompt: Boolean): InstalledVersionInfo {
         val appVersion = readAppVersionName()
-        val modFile = File(MODULE_PROP_PATH)
-        val content =
-            if (modFile.canRead()) {
-                runCatching { modFile.readText() }.getOrNull()
-            } else if (allowRootPrompt || RootShell.hasCachedRoot()) {
-                RootShell.readText(MODULE_PROP_PATH)
-            } else {
-                null
-            }
+        val content = readModulePropText(allowRootPrompt) ?: return InstalledVersionInfo(appVersion, null)
 
         var moduleVersion: String? = null
         var moduleCode: Int? = null
-        if (content != null) {
-            for (line in content.lineSequence()) {
-                val trimmed = line.trim()
-                when {
-                    trimmed.startsWith("version=") -> {
-                        val raw = trimmed.substringAfter("version=").trim()
-                        val clean = SemVer.parse(raw)?.toString()
-                        if (clean != null) moduleVersion = clean
-                    }
-                    trimmed.startsWith("versionCode=") -> {
-                        moduleCode = trimmed.substringAfter("versionCode=").trim().toIntOrNull()
-                    }
-                }
+        for (line in content.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("version=")) {
+                moduleVersion = SemVer.parse(trimmed.substringAfter("version=").trim())?.toString()
+            } else if (trimmed.startsWith("versionCode=")) {
+                moduleCode = trimmed.substringAfter("versionCode=").trim().toIntOrNull()
             }
         }
-        return InstalledVersionInfo(
-            version = moduleVersion ?: appVersion,
-            moduleVersionCode = moduleCode,
-        )
+        return InstalledVersionInfo(version = moduleVersion ?: appVersion, moduleVersionCode = moduleCode)
+    }
+
+    private fun readModulePropText(allowRootPrompt: Boolean): String? {
+        val modFile = File(MODULE_PROP_PATH)
+        if (modFile.canRead()) {
+            return runCatching { modFile.readText() }.getOrNull()
+        }
+        return if (allowRootPrompt || RootShell.hasCachedRoot()) {
+            RootShell.readText(MODULE_PROP_PATH)
+        } else {
+            null
+        }
     }
 
     private fun fetchLatestRelease(): Result<ReleaseUpdate> {
@@ -397,42 +313,45 @@ class OtaUpdateManager private constructor(
                 }
             try {
                 val code = connection.responseCode
-                if (code !in 200..299) {
-                    error("HTTP $code")
-                }
+                if (code !in 200..299) error("HTTP $code")
                 connection.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 connection.disconnect()
             }
         }
 
-    private suspend inline fun downloadAsset(
-        url: String,
-        knownSizeBytes: Long,
-        targetFile: File,
-        onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
-    ) {
-        if (!isSafeGithubUrl(url)) {
-            error("Blocked untrusted download host")
-        }
+    private fun downloadToOtaCache(
+        asset: ReleaseAsset,
+        targetFileName: String,
+        onProgress: (Float, Long, Long) -> Unit,
+    ): File {
+        if (!isSafeGithubUrl(asset.downloadUrl)) error("Blocked untrusted download host")
+
+        val otaDir = File(context.cacheDir, "ota").apply { mkdirs() }
+        val tempPart = File(otaDir, "$targetFileName.part")
+        val targetFile = File(otaDir, targetFileName)
+        tempPart.delete()
+        targetFile.delete()
+
         val connection =
-            (URL(url).openConnection() as HttpURLConnection).apply {
+            (URL(asset.downloadUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "Auriya-Manager")
                 connectTimeout = 12_000
                 readTimeout = 30_000
             }
+
         try {
             val code = connection.responseCode
-            if (code !in 200..299) {
-                error("HTTP $code")
-            }
-            val total = connection.contentLengthLong.takeIf { it > 0L } ?: knownSizeBytes
+            if (code !in 200..299) error("HTTP $code")
+
+            val total = connection.contentLengthLong.takeIf { it > 0L } ?: asset.sizeBytes
             var downloaded = 0L
             var lastEmitMs = 0L
+
             connection.inputStream.use { input ->
-                FileOutputStream(targetFile).use { output ->
+                FileOutputStream(tempPart).use { output ->
                     val buffer = ByteArray(16 * 1024)
                     while (true) {
                         val read = input.read(buffer)
@@ -442,39 +361,64 @@ class OtaUpdateManager private constructor(
                         val now = System.currentTimeMillis()
                         if (now - lastEmitMs >= 100L || (total > 0L && downloaded >= total)) {
                             lastEmitMs = now
-                            onProgress(downloaded, total)
+                            val fraction = if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                            onProgress(fraction, downloaded, total)
                         }
                     }
                     output.flush()
                 }
             }
+            if (!tempPart.renameTo(targetFile)) {
+                tempPart.copyTo(targetFile, overwrite = true)
+                tempPart.delete()
+            }
+            return targetFile
+        } catch (t: Throwable) {
+            tempPart.delete()
+            targetFile.delete()
+            throw t
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun detectRootInstaller(): RootInstaller? =
-        when {
-            RootShell.exec("[ -x /data/adb/ksu/bin/ksud ]") == 0 ->
-                RootInstaller("KernelSU", "/data/adb/ksu/bin/ksud module install")
-            RootShell.exec("command -v ksud >/dev/null 2>&1") == 0 ->
-                RootInstaller("KernelSU", "ksud module install")
-            RootShell.exec("[ -x /data/adb/ap/bin/apd ]") == 0 ->
-                RootInstaller("APatch", "/data/adb/ap/bin/apd module install")
-            RootShell.exec("command -v apd >/dev/null 2>&1") == 0 ->
-                RootInstaller("APatch", "apd module install")
-            RootShell.exec("command -v magisk >/dev/null 2>&1") == 0 ->
-                RootInstaller("Magisk", "magisk --install-module")
+    private fun verifySha256IfPresent(
+        file: File,
+        expectedName: String,
+        shaAsset: ReleaseAsset?,
+    ): String? {
+        if (shaAsset == null) return null
+        val shaBody = fetchText(shaAsset.downloadUrl).getOrNull() ?: return null
+        val expected = parseExpectedSha256(shaBody, expectedName) ?: return null
+        val actual = FileInputStream(file).use { computeSha256Hex(it) }
+        return if (actual.equals(expected, ignoreCase = true)) {
+            null
+        } else {
+            "SHA-256 verification failed for $expectedName. Please try again."
+        }
+    }
+
+    private fun detectRootInstaller(): RootInstaller? {
+        val bin =
+            RootShell
+                .run("for p in /data/adb/ksu/bin/ksud ksud /data/adb/ap/bin/apd apd magisk; do command -v \"\$p\" 2>/dev/null && break; done")
+                .lineSequence()
+                .firstOrNull()
+                ?.trim()
+                .orEmpty()
+        return when {
+            bin.endsWith("ksud") -> RootInstaller("KernelSU", "$bin module install")
+            bin.endsWith("apd") -> RootInstaller("APatch", "$bin module install")
+            bin.endsWith("magisk") -> RootInstaller("Magisk", "$bin --install-module")
             else -> null
         }
+    }
 
     private suspend fun waitForDetachedInstallStatus(): Int? {
         repeat(150) {
             delay(600L)
             val status = RootShell.readText(OTA_STATUS_FILE)?.trim()
-            if (!status.isNullOrEmpty()) {
-                return status.toIntOrNull()
-            }
+            if (!status.isNullOrEmpty()) return status.toIntOrNull()
         }
         return null
     }
