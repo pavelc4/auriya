@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.AuriyaPullToRefreshIndicator
 import dev.auriya.app.ui.components.ProfilePickerBottomSheet
+import dev.auriya.app.ui.components.itemShapeFor
 import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.home.components.*
 import dev.auriya.app.ui.theme.ExpTitleTypography
@@ -217,7 +218,7 @@ fun HomeScreen(
                                 translationY = maxOf(holdOffsetPx.value, pullPx)
                             }.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                    contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp),
+                    contentPadding = PaddingValues(top = 16.dp, bottom = 124.dp),
                 ) {
                     item(key = "home_hero_card", contentType = "hero") {
                         HomeHeroCard(
@@ -242,44 +243,48 @@ fun HomeScreen(
                             modifier = widgetRefreshModifier,
                         )
                     }
-                    item(key = "home_docs", contentType = "link_row") {
-                        HomeLinkRow(
-                            iconVector = Icons.AutoMirrored.Outlined.MenuBook,
-                            title = stringResource(R.string.home_documentation),
-                            subtitle = stringResource(R.string.home_doc_desc),
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = widgetRefreshModifier,
-                            onClick = {
-                                uriHandler.openUri("https://auriya.pages.dev")
-                            },
-                        )
-                    }
-                    item(key = "home_github", contentType = "link_row") {
-                        HomeLinkRow(
-                            iconPainter = painterResource(R.drawable.ic_github),
-                            title = stringResource(R.string.home_github_star),
-                            subtitle = stringResource(R.string.home_github_star_desc),
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            onContainerColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = widgetRefreshModifier,
-                            onClick = {
-                                uriHandler.openUri("https://github.com/Pavelc4/Auriya")
-                            },
-                        )
-                    }
-                    item(key = "home_telegram", contentType = "link_row") {
-                        HomeLinkRow(
-                            iconPainter = painterResource(R.drawable.ic_telegram),
-                            title = stringResource(R.string.home_telegram_channel),
-                            subtitle = stringResource(R.string.home_telegram_channel_desc),
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = widgetRefreshModifier,
-                            onClick = {
-                                uriHandler.openUri("https://t.me/pvlcply")
-                            },
-                        )
+                    item(key = "home_resources", contentType = "resources_group") {
+                        Column(modifier = widgetRefreshModifier) {
+                            HomeSectionHeader(title = stringResource(R.string.home_resources_section))
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                HomeLinkRow(
+                                    iconVector = Icons.AutoMirrored.Outlined.MenuBook,
+                                    title = stringResource(R.string.home_documentation),
+                                    subtitle = stringResource(R.string.home_doc_desc),
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    shape = itemShapeFor(0, 3),
+                                    onClick = {
+                                        uriHandler.openUri("https://auriya.pages.dev")
+                                    },
+                                )
+                                HomeLinkRow(
+                                    iconPainter = painterResource(R.drawable.ic_github),
+                                    title = stringResource(R.string.home_github_star),
+                                    subtitle = stringResource(R.string.home_github_star_desc),
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    onContainerColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    shape = itemShapeFor(1, 3),
+                                    onClick = {
+                                        uriHandler.openUri("https://github.com/Pavelc4/Auriya")
+                                    },
+                                )
+                                HomeLinkRow(
+                                    iconPainter = painterResource(R.drawable.ic_telegram),
+                                    title = stringResource(R.string.home_telegram_channel),
+                                    subtitle = stringResource(R.string.home_telegram_channel_desc),
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    shape = itemShapeFor(2, 3),
+                                    onClick = {
+                                        uriHandler.openUri("https://t.me/pvlcply")
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -39,6 +39,7 @@
     <string name="home_stopped">Sleep</string>
     <string name="home_active_profile">Active Profile</string>
     <string name="home_system_metrics">SYSTEM METRICS</string>
+    <string name="home_resources_section">RESOURCES</string>
     <string name="home_performance_profile">Performance Profile</string>
     <string name="home_profile_powersave">Power Save</string>
     <string name="home_profile_powersave_sub">Profile 3 • Battery Preservation</string>

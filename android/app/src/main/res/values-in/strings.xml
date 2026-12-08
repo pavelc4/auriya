@@ -35,6 +35,7 @@
     <string name="home_stopped">Sleep</string>
     <string name="home_active_profile">Profil Aktif</string>
     <string name="home_system_metrics">METRIK SISTEM</string>
+    <string name="home_resources_section">SUMBER</string>
     <string name="home_performance_profile">Profil Performa</string>
     <string name="home_profile_powersave">Hemat Daya</string>
     <string name="home_profile_powersave_sub">Profil 3 • Hemat Baterai</string>

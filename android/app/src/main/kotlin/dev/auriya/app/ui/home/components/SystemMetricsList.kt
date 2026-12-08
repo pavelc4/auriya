@@ -1,7 +1,6 @@
 package dev.auriya.app.ui.home.components
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
@@ -26,6 +25,7 @@ import dev.auriya.app.ui.components.ExpressiveList
 import dev.auriya.app.ui.components.bouncyClickable
 import dev.auriya.app.ui.components.monetCardColor
 import dev.auriya.app.ui.theme.AuriyaTokens
+import dev.auriya.app.ui.theme.GoogleSansRounded
 import dev.auriya.app.viewmodel.SystemInfo
 
 @Composable
@@ -42,17 +42,25 @@ fun SystemMetricsList(
             )
         }
     Column(modifier = modifier) {
-        Text(
-            text = stringResource(R.string.home_system_metrics),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = AuriyaTokens.padding.smaller, bottom = AuriyaTokens.padding.smaller),
-        )
+        HomeSectionHeader(title = stringResource(R.string.home_system_metrics))
         ExpressiveList(count = rows.size) { i ->
             MetricRowItem(rows[i])
         }
     }
+}
+
+@Composable
+fun HomeSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.ExtraBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.padding(start = AuriyaTokens.padding.smaller, bottom = AuriyaTokens.padding.smaller),
+    )
 }
 
 data class MetricRow(
@@ -118,28 +126,29 @@ fun HomeLinkRow(
     iconVector: ImageVector? = null,
     containerColor: Color = MaterialTheme.colorScheme.tertiaryContainer,
     onContainerColor: Color = MaterialTheme.colorScheme.onTertiaryContainer,
+    shape: RoundedCornerShape = RoundedCornerShape(24.dp),
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = monetCardColor(tintRatio = 0.16f),
+        shape = shape,
+        color = monetCardColor(tintRatio = 0.18f),
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(shape)
                 .bouncyClickable(onClick = onClick),
     ) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(14.dp),
                 color = containerColor,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     when {
@@ -160,17 +169,20 @@ fun HomeLinkRow(
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
+                    fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(Modifier.height(4.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
