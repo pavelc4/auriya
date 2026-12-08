@@ -34,8 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,8 +67,7 @@ private enum class SupportSheetPage {
 fun SupportReminderBottomSheet(
     onSupportClicked: () -> Unit,
     onSnooze: () -> Unit,
-    onDismissForever: () -> Unit,
-    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    sheetState: SheetState = rememberExpandedSheetState(),
 ) {
     val context = LocalContext.current
     val motionScheme = MaterialTheme.motionScheme
@@ -99,7 +96,6 @@ fun SupportReminderBottomSheet(
                             onSupportClicked()
                         },
                         onSnooze = onSnooze,
-                        onDismissForever = onDismissForever,
                     )
 
                 SupportSheetPage.DONATE ->
@@ -120,7 +116,6 @@ private fun SupportPromptPage(
     onDonateClick: () -> Unit,
     onStarClick: () -> Unit,
     onSnooze: () -> Unit,
-    onDismissForever: () -> Unit,
 ) {
     Column(
         modifier =
@@ -208,20 +203,6 @@ private fun SupportPromptPage(
                 text = stringResource(R.string.support_prompt_not_now),
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.Bold,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        TextButton(
-            onClick = onDismissForever,
-            modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.support_prompt_never),
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -349,7 +330,6 @@ private fun SupportPromptPagePreview() {
                 onDonateClick = {},
                 onStarClick = {},
                 onSnooze = {},
-                onDismissForever = {},
             )
         }
     }

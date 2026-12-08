@@ -208,10 +208,6 @@ fun AuriyaNavigation(
                             appPrefs.recordSupportPromptSnoozed(System.currentTimeMillis())
                             showSupportReminder = false
                         },
-                        onDismissForever = {
-                            appPrefs.dismissSupportPromptForever()
-                            showSupportReminder = false
-                        },
                     )
                 }
 

@@ -604,7 +604,6 @@
     <string name="support_donate_sub">Pilih platform untuk mendukung pembaruan dan dukungan perangkat berikutnya.</string>
     <string name="support_action_back">Kembali</string>
     <string name="support_prompt_not_now">Nanti saja</string>
-    <string name="support_prompt_never">Jangan tampilkan lagi</string>
     <string name="dev_popup_previews">Pratinjau Popup &amp; OTA</string>
     <string name="dev_trigger_support_popup">Popup Support &amp; Bintang</string>
     <string name="dev_trigger_support_popup_desc">Buka sheet ajakan dukungan dan bintang GitHub</string>

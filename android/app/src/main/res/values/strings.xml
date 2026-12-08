@@ -650,7 +650,6 @@
     <string name="support_donate_sub">Choose a platform to support ongoing updates and device support.</string>
     <string name="support_action_back">Back</string>
     <string name="support_prompt_not_now">Maybe later</string>
-    <string name="support_prompt_never">Don\'t show again</string>
     <string name="dev_popup_previews">Popup &amp; OTA Previews</string>
     <string name="dev_trigger_support_popup">Support &amp; Star Popup</string>
     <string name="dev_trigger_support_popup_desc">Open the startup support and GitHub star sheet</string>

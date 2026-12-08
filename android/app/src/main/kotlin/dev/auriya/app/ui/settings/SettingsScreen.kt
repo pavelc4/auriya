@@ -89,10 +89,6 @@ fun SettingsScreen(
                 showSupportSheet = false
             },
             onSnooze = { showSupportSheet = false },
-            onDismissForever = {
-                appPrefs.dismissSupportPromptForever()
-                showSupportSheet = false
-            },
         )
     }
 

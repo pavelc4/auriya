@@ -58,7 +58,6 @@ fun DeveloperOptionsContent(
         SupportReminderBottomSheet(
             onSupportClicked = { showPreviewSupportSheet = false },
             onSnooze = { showPreviewSupportSheet = false },
-            onDismissForever = { showPreviewSupportSheet = false },
         )
     }
 
