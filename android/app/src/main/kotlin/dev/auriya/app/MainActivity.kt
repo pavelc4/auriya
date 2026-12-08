@@ -47,7 +47,6 @@ class MainActivity : ComponentActivity() {
         LocaleHelper.applySavedLocale(this)
         enableEdgeToEdge()
         configurationState = Configuration(resources.configuration)
-        viewModel.loadInstalledApps(packageManager)
         setContent {
             val config = configurationState
             val prefs by themeViewModel.prefs.collectAsStateWithLifecycle()

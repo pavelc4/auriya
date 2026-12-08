@@ -168,6 +168,8 @@ fun AuriyaNavigation(
                     val supportSnapshot = appPrefs.recordAppLaunchAndReadSupportSnapshot(launchNow)
 
                     delay(1_400L)
+                    // Defer PackageManager scan until after the initial frame settles.
+                    viewModel.loadInstalledApps(context.packageManager)
                     val otaNow = System.currentTimeMillis()
                     if (!appPrefs.isOtaSnoozed(otaNow)) {
                         val available =

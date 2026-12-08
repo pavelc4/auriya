@@ -152,26 +152,27 @@ class UiViewModel(
     @Volatile
     private var lastProfileUpdateTime: Long = 0L
 
+    private fun scanInstalledUserApps(pm: PackageManager): List<AppInfoItem> =
+        pm
+            .getInstalledApplications(0)
+            .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
+            .map { appInfo ->
+                val label =
+                    runCatching {
+                        pm.getApplicationLabel(appInfo).toString()
+                    }.getOrDefault(appInfo.packageName)
+                AppInfoItem(packageName = appInfo.packageName, label = label)
+            }.sortedBy { it.label.lowercase() }
+
     fun loadInstalledApps(pm: PackageManager) {
         if (_installedApps.value.isNotEmpty() || _isAppsLoading.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _isAppsLoading.value = true
             try {
-                val apps =
-                    pm
-                        .getInstalledApplications(PackageManager.GET_META_DATA)
-                        .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
-                        .map { appInfo ->
-                            val label =
-                                runCatching {
-                                    pm.getApplicationLabel(appInfo).toString()
-                                }.getOrDefault(appInfo.packageName)
-                            AppInfoItem(packageName = appInfo.packageName, label = label)
-                        }.sortedBy { it.label.lowercase() }
-                _installedApps.value = apps
-                _isAppsLoading.value = false
+                _installedApps.value = scanInstalledUserApps(pm)
             } catch (e: Throwable) {
                 e.printStackTrace()
+            } finally {
                 _isAppsLoading.value = false
             }
         }
@@ -248,18 +249,7 @@ class UiViewModel(
             }
             val targetPm = pm ?: getApplication<Application>().packageManager
             runCatching {
-                val apps =
-                    targetPm
-                        .getInstalledApplications(PackageManager.GET_META_DATA)
-                        .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
-                        .map { appInfo ->
-                            val label =
-                                runCatching {
-                                    targetPm.getApplicationLabel(appInfo).toString()
-                                }.getOrDefault(appInfo.packageName)
-                            AppInfoItem(packageName = appInfo.packageName, label = label)
-                        }.sortedBy { it.label.lowercase() }
-                _installedApps.value = apps
+                _installedApps.value = scanInstalledUserApps(targetPm)
             }
             runCatching {
                 benchmarkRecorder.loadSessions()
@@ -276,8 +266,10 @@ class UiViewModel(
 
     init {
         checkRoot()
-        loadConfigurations()
-        initSystemInfoStatic()
+        if (!RootShell.hasCachedRoot()) {
+            initSystemInfoStatic()
+            loadConfigurations()
+        }
         startMonitoring()
     }
 

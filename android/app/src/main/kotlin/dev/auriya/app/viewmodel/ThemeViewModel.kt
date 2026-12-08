@@ -22,7 +22,7 @@ class ThemeViewModel(
         repo.prefs.stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
-            initialValue = null,
+            initialValue = repo.readCachedPrefs(),
         )
 
     fun setSeedColor(color: Int) = viewModelScope.launch { repo.setSeedColor(color) }

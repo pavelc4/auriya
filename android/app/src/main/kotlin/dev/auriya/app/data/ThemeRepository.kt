@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 
 private val Context.themeDataStore by preferencesDataStore(name = "auriya_theme")
 
@@ -32,7 +33,13 @@ data class ThemePrefs(
 class ThemeRepository(
     private val context: Context,
 ) {
+    private val cache by lazy(LazyThreadSafetyMode.NONE) {
+        context.getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     companion object {
+        private const val CACHE_PREFS_NAME = "auriya_theme_cache"
+        private const val KEY_INITIALIZED = "initialized"
         private val SEED = intPreferencesKey("seed_color")
         private val DYNAMIC = intPreferencesKey("use_dynamic")
         private val NAV = stringPreferencesKey("nav_mode")
@@ -44,25 +51,70 @@ class ThemeRepository(
         const val DEFAULT_SEED = 0xFF2E7D32.toInt()
     }
 
+    /**
+     * Synchronous snapshot of the last persisted [ThemePrefs] for zero-flicker cold start.
+     * Returns null only before DataStore has emitted its first snapshot into the cache.
+     */
+    fun readCachedPrefs(): ThemePrefs? {
+        if (!cache.getBoolean(KEY_INITIALIZED, false)) return null
+        return ThemePrefs(
+            seedColor = cache.getInt("seed_color", DEFAULT_SEED),
+            useDynamicColor = cache.getBoolean("use_dynamic", true),
+            navMode =
+                runCatching {
+                    NavMode.valueOf(cache.getString("nav_mode", NavMode.STANDARD.name) ?: NavMode.STANDARD.name)
+                }.getOrDefault(NavMode.STANDARD),
+            navType =
+                runCatching {
+                    NavType.valueOf(cache.getString("nav_type", NavType.LEGACY.name) ?: NavType.LEGACY.name)
+                }.getOrDefault(NavType.LEGACY),
+            cornerRadius = cache.getInt("corner_radius", 24),
+            darkThemeMode =
+                runCatching {
+                    DarkThemeMode.valueOf(
+                        cache.getString("dark_theme_mode", DarkThemeMode.FOLLOW_SYSTEM.name) ?: DarkThemeMode.FOLLOW_SYSTEM.name,
+                    )
+                }.getOrDefault(DarkThemeMode.FOLLOW_SYSTEM),
+            isAmoled = cache.getBoolean("is_amoled", false),
+            isSetupCompleted = cache.getBoolean("oobe_completed", false),
+        )
+    }
+
+    private fun writeCache(prefs: ThemePrefs) {
+        cache
+            .edit()
+            .putBoolean(KEY_INITIALIZED, true)
+            .putInt("seed_color", prefs.seedColor)
+            .putBoolean("use_dynamic", prefs.useDynamicColor)
+            .putString("nav_mode", prefs.navMode.name)
+            .putString("nav_type", prefs.navType.name)
+            .putInt("corner_radius", prefs.cornerRadius)
+            .putString("dark_theme_mode", prefs.darkThemeMode.name)
+            .putBoolean("is_amoled", prefs.isAmoled)
+            .putBoolean("oobe_completed", prefs.isSetupCompleted)
+            .apply()
+    }
+
     val prefs: Flow<ThemePrefs> =
-        context.themeDataStore.data.map { p ->
-            ThemePrefs(
-                seedColor = p[SEED] ?: DEFAULT_SEED,
-                useDynamicColor = (p[DYNAMIC] ?: 1) == 1,
-                navMode =
-                    runCatching { NavMode.valueOf(p[NAV] ?: NavMode.STANDARD.name) }
-                        .getOrDefault(NavMode.STANDARD),
-                navType =
-                    runCatching { NavType.valueOf(p[NAV_TYPE] ?: NavType.LEGACY.name) }
-                        .getOrDefault(NavType.LEGACY),
-                cornerRadius = p[CORNER_RADIUS] ?: 24,
-                darkThemeMode =
-                    runCatching { DarkThemeMode.valueOf(p[DARK_MODE] ?: DarkThemeMode.FOLLOW_SYSTEM.name) }
-                        .getOrDefault(DarkThemeMode.FOLLOW_SYSTEM),
-                isAmoled = (p[AMOLED] ?: 0) == 1,
-                isSetupCompleted = (p[OOBE_COMPLETED] ?: 0) == 1,
-            )
-        }
+        context.themeDataStore.data
+            .map { p ->
+                ThemePrefs(
+                    seedColor = p[SEED] ?: DEFAULT_SEED,
+                    useDynamicColor = (p[DYNAMIC] ?: 1) == 1,
+                    navMode =
+                        runCatching { NavMode.valueOf(p[NAV] ?: NavMode.STANDARD.name) }
+                            .getOrDefault(NavMode.STANDARD),
+                    navType =
+                        runCatching { NavType.valueOf(p[NAV_TYPE] ?: NavType.LEGACY.name) }
+                            .getOrDefault(NavType.LEGACY),
+                    cornerRadius = p[CORNER_RADIUS] ?: 24,
+                    darkThemeMode =
+                        runCatching { DarkThemeMode.valueOf(p[DARK_MODE] ?: DarkThemeMode.FOLLOW_SYSTEM.name) }
+                            .getOrDefault(DarkThemeMode.FOLLOW_SYSTEM),
+                    isAmoled = (p[AMOLED] ?: 0) == 1,
+                    isSetupCompleted = (p[OOBE_COMPLETED] ?: 0) == 1,
+                )
+            }.onEach(::writeCache)
 
     suspend fun setSeedColor(color: Int) {
         context.themeDataStore.edit {
