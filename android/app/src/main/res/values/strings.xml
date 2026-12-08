@@ -620,5 +620,11 @@
     <string name="ota_reboot_required_sub">Reboot your device so the updated module and daemon take effect.</string>
     <string name="ota_apk_installer_opened">Android installer opened. Finish installing the updated Manager APK.</string>
     <string name="about_check_updates">Check for Updates</string>
+    <string name="about_kofi_title">Support on Ko-fi</string>
+    <string name="about_kofi_sub">Buy a coffee to support ongoing development</string>
+    <string name="about_sponsors_title">GitHub Sponsors</string>
+    <string name="about_sponsors_sub">Sponsor Auriya directly on GitHub</string>
+    <string name="about_star_title">Star on GitHub</string>
+    <string name="about_star_sub">Help others discover the project on GitHub</string>
 
 </resources>

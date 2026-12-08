@@ -574,4 +574,10 @@
     <string name="ota_reboot_required_sub">Mulai ulang perangkat agar module dan daemon baru langsung aktif.</string>
     <string name="ota_apk_installer_opened">Pemasang Android dibuka. Selesaikan pemasangan APK Manager terbaru.</string>
     <string name="about_check_updates">Cek Pembaruan</string>
+    <string name="about_kofi_title">Dukung di Ko-fi</string>
+    <string name="about_kofi_sub">Traktir kopi untuk mendukung pengembangan Auriya</string>
+    <string name="about_sponsors_title">GitHub Sponsors</string>
+    <string name="about_sponsors_sub">Sponsori Auriya langsung lewat GitHub</string>
+    <string name="about_star_title">Beri Bintang di GitHub</string>
+    <string name="about_star_sub">Bantu pengguna lain menemukan proyek ini di GitHub</string>
 </resources>

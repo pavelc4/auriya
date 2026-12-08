@@ -2,14 +2,10 @@ package dev.auriya.app.ui.settings
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -19,7 +15,6 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gavel
-import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Memory
@@ -32,8 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +47,7 @@ import dev.auriya.app.data.repository.OwnerInfo
 import dev.auriya.app.data.repository.RepoInfo
 import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
+import dev.auriya.app.ui.components.SupportActionsGroup
 import dev.auriya.app.ui.components.itemShapeFor
 import dev.auriya.app.ui.theme.AuriyaTokens
 import dev.auriya.app.ui.theme.GoogleSansRounded
@@ -63,6 +57,8 @@ import dev.auriya.app.viewmodel.AboutViewModel
 private const val OWNER_LOGIN = "Pavelc4"
 private const val REPO_NAME = "Auriya"
 private const val APP_TAGLINE = "Technical documentation for Auriya and personal optimization experiments."
+private val HeroCardShape = RoundedCornerShape(28.dp)
+private val HeroIconShape = RoundedCornerShape(14.dp)
 
 @Composable
 fun AboutScreen(
@@ -78,6 +74,10 @@ fun AboutScreen(
     val isLoadingInfo by viewModel.isLoading.collectAsStateWithLifecycle()
     val isLoadingOwner = isLoadingInfo
     val isLoadingContributors = isLoadingInfo
+    val installedVersion =
+        remember(context) {
+            OtaUpdateManager.getInstance(context).readAppVersionName().trimStart('v', 'V')
+        }
     var showUpdateSheet by remember { mutableStateOf(false) }
 
     if (showUpdateSheet) {
@@ -173,8 +173,9 @@ fun AboutScreen(
                 contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp),
             ) {
                 // 1. Clean App Hero Card
-                item(key = "hero_card") {
+                item(key = "hero_card", contentType = "hero_card") {
                     AuriyaHeroCard(
+                        installedVersion = installedVersion,
                         repoInfo = repoInfo,
                         isLoading = isLoadingInfo,
                         onCheckUpdates = { showUpdateSheet = true },
@@ -182,7 +183,7 @@ fun AboutScreen(
                 }
 
                 // 2. Licenses Section (Moved below Auriya Card, above Maintainer)
-                item(key = "license_header") {
+                item(key = "license_header", contentType = "section_header") {
                     SectionHeader(
                         title =
                             androidx.compose.ui.res
@@ -193,7 +194,7 @@ fun AboutScreen(
                     )
                 }
 
-                item(key = "license_card") {
+                item(key = "license_card", contentType = "info_card") {
                     LicenseAndSpecsCard(
                         onLicenseClick = {
                             openUrl(context, "https://github.com/$OWNER_LOGIN/$REPO_NAME/blob/main/LICENSE")
@@ -202,7 +203,7 @@ fun AboutScreen(
                 }
 
                 // 3. Documentation Section
-                item(key = "docs_header") {
+                item(key = "docs_header", contentType = "section_header") {
                     SectionHeader(
                         title =
                             androidx.compose.ui.res
@@ -213,7 +214,7 @@ fun AboutScreen(
                     )
                 }
 
-                item(key = "docs_card") {
+                item(key = "docs_card", contentType = "info_card") {
                     DocumentationCard(
                         onDocsClick = {
                             openUrl(context, "https://auriya.pages.dev/")
@@ -222,7 +223,7 @@ fun AboutScreen(
                 }
 
                 // 4. Maintainer Section
-                item(key = "maintainer_header") {
+                item(key = "maintainer_header", contentType = "section_header") {
                     SectionHeader(
                         title =
                             androidx.compose.ui.res
@@ -233,7 +234,7 @@ fun AboutScreen(
                     )
                 }
 
-                item(key = "maintainer_card") {
+                item(key = "maintainer_card", contentType = "maintainer_card") {
                     MaintainerCard(
                         owner = ownerInfo,
                         isLoading = isLoadingOwner,
@@ -242,7 +243,7 @@ fun AboutScreen(
                 }
 
                 // 5. Support Section (Directly under Maintainer)
-                item(key = "support_header") {
+                item(key = "support_header", contentType = "section_header") {
                     SectionHeader(
                         title =
                             androidx.compose.ui.res
@@ -253,16 +254,14 @@ fun AboutScreen(
                     )
                 }
 
-                item(key = "support_card") {
-                    SupportCard(
-                        onCoffeeClick = {
-                            openUrl(context, "https://github.com/sponsors/$OWNER_LOGIN")
-                        },
+                item(key = "support_card", contentType = "support_actions") {
+                    SupportActionsGroup(
+                        onOpenUrl = { url -> openUrl(context, url) },
                     )
                 }
 
                 // 6. Community Contributors Section
-                item(key = "spotlight_header") {
+                item(key = "spotlight_header", contentType = "section_header") {
                     SectionHeader(
                         title =
                             androidx.compose.ui.res
@@ -275,7 +274,7 @@ fun AboutScreen(
 
                 when {
                     isLoadingContributors -> {
-                        item(key = "contributors_loading") {
+                        item(key = "contributors_loading", contentType = "contributors_loading") {
                             Surface(
                                 shape = RoundedCornerShape(24.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -302,7 +301,7 @@ fun AboutScreen(
                         }
                     }
                     filteredContributors.isEmpty() -> {
-                        item(key = "contributors_empty") {
+                        item(key = "contributors_empty", contentType = "contributors_empty") {
                             Surface(
                                 shape = RoundedCornerShape(24.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -318,7 +317,7 @@ fun AboutScreen(
                         }
                     }
                     else -> {
-                        item(key = "contributors_list") {
+                        item(key = "contributors_list", contentType = "contributors_list") {
                             ContributorsBlock(
                                 contributors = filteredContributors,
                                 onContributorClick = { url -> openUrl(context, url) },
@@ -334,16 +333,12 @@ fun AboutScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AuriyaHeroCard(
+    installedVersion: String,
     repoInfo: RepoInfo?,
     isLoading: Boolean,
     onCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val installedVersion =
-        remember(context) {
-            OtaUpdateManager.getInstance(context).readAppVersionName().trimStart('v', 'V')
-        }
     val cleanVersion =
         remember(repoInfo, installedVersion) {
             installedVersion.takeIf { it != "0.0.0" } ?: (repoInfo?.version ?: "2.2.2").trimStart('v')
@@ -351,7 +346,7 @@ private fun AuriyaHeroCard(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = HeroCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(
@@ -361,55 +356,21 @@ private fun AuriyaHeroCard(
                     .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Top Row: App Icon + App Name & Tagline
-            val appIconBitmap =
-                remember(context) {
-                    try {
-                        val drawable = context.packageManager.getApplicationIcon(context.packageName)
-                        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 128
-                        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 128
-                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                        val canvas = Canvas(bitmap)
-                        drawable.setBounds(0, 0, canvas.width, canvas.height)
-                        drawable.draw(canvas)
-                        bitmap.asImageBitmap()
-                    } catch (e: Exception) {
-                        null
-                    }
-                }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.size(54.dp),
-                ) {
-                    if (appIconBitmap != null) {
-                        Image(
-                            bitmap = appIconBitmap,
-                            contentDescription = "Auriya",
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(14.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Image(
-                            painter = painterResource(dev.auriya.app.R.drawable.icon),
-                            contentDescription = "Auriya",
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(14.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
-                }
+                AsyncImage(
+                    model = R.drawable.icon,
+                    contentDescription = "Auriya",
+                    contentScale = ContentScale.Crop,
+                    modifier =
+                        Modifier
+                            .size(54.dp)
+                            .clip(HeroIconShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                )
 
                 Column(
                     modifier = Modifier.weight(1f),
@@ -613,61 +574,6 @@ private fun MaintainerCard(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SupportCard(
-    onCoffeeClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onCoffeeClick,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Surface(
-                shape = dev.auriya.app.ui.components.MaterialShapes.PixelCircle,
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.LocalCafe,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.about_buy_coffee),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.about_buy_coffee_sub),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
