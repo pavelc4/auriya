@@ -626,5 +626,9 @@
     <string name="about_sponsors_sub">Sponsor Auriya directly on GitHub</string>
     <string name="about_star_title">Star on GitHub</string>
     <string name="about_star_sub">Help others discover the project on GitHub</string>
+    <string name="support_prompt_title">Enjoying Auriya?</string>
+    <string name="support_prompt_body">Auriya is free and open source. Starring the repository or buying a coffee helps support ongoing device and kernel work.</string>
+    <string name="support_prompt_not_now">Not now</string>
+    <string name="support_prompt_never">Don\'t show again</string>
 
 </resources>

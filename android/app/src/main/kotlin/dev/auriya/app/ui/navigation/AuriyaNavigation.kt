@@ -22,17 +22,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.data.AppPrefs
 import dev.auriya.app.data.DarkThemeMode
 import dev.auriya.app.data.NavMode
 import dev.auriya.app.data.NavType
+import dev.auriya.app.data.SUPPORT_SETTLE_DELAY_MS
+import dev.auriya.app.data.shouldShowSupportReminder
 import dev.auriya.app.data.update.AUTO_UPDATE_COOLDOWN_MS
 import dev.auriya.app.data.update.OtaSheetState
 import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.ui.components.AuriyaBottomBar
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
 import dev.auriya.app.ui.components.AuriyaNavItem
+import dev.auriya.app.ui.components.SupportReminderBottomSheet
 import dev.auriya.app.ui.config.ConfigScreen
 import dev.auriya.app.ui.games.GameProfileScreen
 import dev.auriya.app.ui.games.GamesPane
@@ -141,20 +146,41 @@ fun AuriyaNavigation(
 
             2 -> {
                 val context = LocalContext.current
+                val lifecycle = LocalLifecycleOwner.current.lifecycle
                 val appPrefs = remember(context) { AppPrefs.getInstance(context) }
                 val updateManager = remember(context) { OtaUpdateManager.getInstance(context) }
-                var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
+                var sessionStartupDone by rememberSaveable { mutableStateOf(false) }
                 var startupAvailableUpdate by remember { mutableStateOf<OtaSheetState.Available?>(null) }
+                var showSupportReminder by rememberSaveable { mutableStateOf(false) }
+                val isHomeIdle by
+                    rememberUpdatedState(
+                        activeTab == NavigationTab.HOME &&
+                            subScreen == SubScreen.None &&
+                            editingGameProfile == null &&
+                            selectedGameProfile == null,
+                    )
 
                 LaunchedEffect(Unit) {
-                    if (startupUpdateChecked) return@LaunchedEffect
-                    startupUpdateChecked = true
+                    if (sessionStartupDone) return@LaunchedEffect
+                    sessionStartupDone = true
+                    val launchNow = System.currentTimeMillis()
+                    val supportSnapshot = appPrefs.recordAppLaunchAndReadSupportSnapshot(launchNow)
+
                     delay(1_400L)
-                    val now = System.currentTimeMillis()
-                    if (!appPrefs.shouldAutoCheckOta(now, AUTO_UPDATE_COOLDOWN_MS)) return@LaunchedEffect
-                    val result = updateManager.checkForUpdates(force = false)
-                    if (result is OtaSheetState.Available && !appPrefs.isUpdateTagSnoozed(result.release.tagName)) {
-                        startupAvailableUpdate = result
+                    val otaNow = System.currentTimeMillis()
+                    if (appPrefs.shouldAutoCheckOta(otaNow, AUTO_UPDATE_COOLDOWN_MS)) {
+                        val result = updateManager.checkForUpdates(force = false)
+                        if (result is OtaSheetState.Available && !appPrefs.isUpdateTagSnoozed(result.release.tagName)) {
+                            startupAvailableUpdate = result
+                            return@LaunchedEffect
+                        }
+                    }
+
+                    delay(SUPPORT_SETTLE_DELAY_MS)
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        shouldShowSupportReminder(supportSnapshot, System.currentTimeMillis(), isHomeIdle)
+                    ) {
+                        showSupportReminder = true
                     }
                 }
 
@@ -162,6 +188,23 @@ fun AuriyaNavigation(
                     OtaUpdateBottomSheet(
                         initialAvailable = available,
                         onDismiss = { startupAvailableUpdate = null },
+                    )
+                }
+
+                if (showSupportReminder && startupAvailableUpdate == null) {
+                    SupportReminderBottomSheet(
+                        onSupportClicked = {
+                            appPrefs.dismissSupportPromptForever()
+                            showSupportReminder = false
+                        },
+                        onSnooze = {
+                            appPrefs.recordSupportPromptSnoozed(System.currentTimeMillis())
+                            showSupportReminder = false
+                        },
+                        onDismissForever = {
+                            appPrefs.dismissSupportPromptForever()
+                            showSupportReminder = false
+                        },
                     )
                 }
 

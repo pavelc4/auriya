@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -107,11 +108,48 @@ class AppPrefs private constructor(
         return dataStore.data.first()[KEY_SNOOZED_UPDATE_TAG] == tag
     }
 
+    suspend fun recordAppLaunchAndReadSupportSnapshot(nowMs: Long): SupportReminderSnapshot {
+        val updated =
+            dataStore.edit { prefs ->
+                if ((prefs[KEY_FIRST_LAUNCH_MS] ?: 0L) <= 0L) {
+                    prefs[KEY_FIRST_LAUNCH_MS] = nowMs
+                }
+                prefs[KEY_APP_LAUNCH_COUNT] = (prefs[KEY_APP_LAUNCH_COUNT] ?: 0) + 1
+            }
+        return SupportReminderSnapshot(
+            isSetupCompleted = true,
+            firstLaunchEpochMs = updated[KEY_FIRST_LAUNCH_MS] ?: nowMs,
+            launchCount = updated[KEY_APP_LAUNCH_COUNT] ?: 1,
+            lastShownEpochMs = updated[KEY_LAST_SUPPORT_PROMPT_MS] ?: 0L,
+            dismissedForever = updated[KEY_SUPPORT_DISMISSED_FOREVER] ?: false,
+        )
+    }
+
+    fun recordSupportPromptSnoozed(nowMs: Long) {
+        scope.launch {
+            dataStore.edit { prefs ->
+                prefs[KEY_LAST_SUPPORT_PROMPT_MS] = nowMs
+            }
+        }
+    }
+
+    fun dismissSupportPromptForever() {
+        scope.launch {
+            dataStore.edit { prefs ->
+                prefs[KEY_SUPPORT_DISMISSED_FOREVER] = true
+            }
+        }
+    }
+
     companion object {
         private val KEY_ROUND_FPS = booleanPreferencesKey("key_round_fps")
         private val KEY_GAMES_BANNER_DISMISSED = booleanPreferencesKey("games_banner_dismissed")
         private val KEY_LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
         private val KEY_SNOOZED_UPDATE_TAG = stringPreferencesKey("snoozed_update_tag")
+        private val KEY_FIRST_LAUNCH_MS = longPreferencesKey("first_launch_epoch_ms")
+        private val KEY_APP_LAUNCH_COUNT = intPreferencesKey("app_launch_count")
+        private val KEY_LAST_SUPPORT_PROMPT_MS = longPreferencesKey("last_support_prompt_ms")
+        private val KEY_SUPPORT_DISMISSED_FOREVER = booleanPreferencesKey("support_dismissed_forever")
 
         @Volatile
         private var instance: AppPrefs? = null

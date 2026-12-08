@@ -580,4 +580,8 @@
     <string name="about_sponsors_sub">Sponsori Auriya langsung lewat GitHub</string>
     <string name="about_star_title">Beri Bintang di GitHub</string>
     <string name="about_star_sub">Bantu pengguna lain menemukan proyek ini di GitHub</string>
+    <string name="support_prompt_title">Suka pakai Auriya?</string>
+    <string name="support_prompt_body">Auriya gratis dan open source. Memberi bintang di GitHub atau traktir kopi membantu pengembangan fitur dan dukungan perangkat.</string>
+    <string name="support_prompt_not_now">Nanti saja</string>
+    <string name="support_prompt_never">Jangan tampilkan lagi</string>
 </resources>
