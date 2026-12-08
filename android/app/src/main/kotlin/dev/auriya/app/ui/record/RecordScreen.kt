@@ -33,6 +33,7 @@ import dev.auriya.app.data.stats.BenchmarkSession
 import dev.auriya.app.ui.components.SettingsMenuItem
 import dev.auriya.app.ui.components.SettingsSubsection
 import dev.auriya.app.ui.components.itemShapeFor
+import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.record.components.DocItem
 import dev.auriya.app.ui.record.components.RecordDocBottomSheet
 import dev.auriya.app.ui.record.components.formatDuration
@@ -71,10 +72,10 @@ fun RecordScreen(
     var selectedSession by remember { mutableStateOf<BenchmarkSession?>(null) }
 
     var showDocSheet by remember { mutableStateOf(false) }
-    val docSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val docSheetState = rememberExpandedSheetState()
 
     var showSessionActionsPopup by remember { mutableStateOf(false) }
-    val sessionActionsPopupState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sessionActionsPopupState = rememberExpandedSheetState()
 
     LaunchedEffect(Unit) {
         viewModel.refreshBenchmarkSessions()

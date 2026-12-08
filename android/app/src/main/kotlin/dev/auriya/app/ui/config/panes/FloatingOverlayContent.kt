@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.R
 import dev.auriya.app.data.OverlayPrefs
 import dev.auriya.app.ui.components.*
@@ -36,7 +37,7 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val prefs = remember { OverlayPrefs.getInstance(context) }
-    val config by prefs.configFlow.collectAsState()
+    val config by prefs.configFlow.collectAsStateWithLifecycle()
     var showCpuStyleSheet by remember { mutableStateOf(false) }
 
     fun canDrawOverlaysNow(): Boolean =

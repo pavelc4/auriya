@@ -43,6 +43,7 @@ import dev.auriya.app.data.AppIconCache
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
 import dev.auriya.app.ui.components.AuriyaPullToRefreshIndicator
 import dev.auriya.app.ui.components.bouncyClickable
+import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.theme.AuriyaTokens
 import dev.auriya.app.viewmodel.AppInfoItem
 import dev.auriya.app.viewmodel.UiViewModel
@@ -106,7 +107,7 @@ fun GamesScreen(
     var sortMode by remember { mutableStateOf(SortMode.NAME_ASC) }
 
     var showGamesInfoSheet by remember { mutableStateOf(false) }
-    val gamesInfoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val gamesInfoSheetState = rememberExpandedSheetState()
 
     if (showGamesInfoSheet) {
         GamesInfoBottomSheet(

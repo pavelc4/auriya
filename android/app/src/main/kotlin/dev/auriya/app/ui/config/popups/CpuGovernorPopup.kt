@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.auriya.app.ui.components.AuriyaDragHandle
+import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.config.components.BottomSheetHeader
 import dev.auriya.app.ui.config.components.RichSelectionCard
 
@@ -27,7 +28,7 @@ fun CpuGovernorPopup(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -44,7 +45,7 @@ fun CpuGovernorPopup(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp),
         ) {
-            item {
+            item(key = "cpu_gov_header", contentType = "sheet_header") {
                 BottomSheetHeader(
                     title =
                         androidx.compose.ui.res
@@ -53,7 +54,11 @@ fun CpuGovernorPopup(
                 )
             }
 
-            items(availableGovernors.size) { index ->
+            items(
+                count = availableGovernors.size,
+                key = { index -> availableGovernors[index] },
+                contentType = { "governor_option" },
+            ) { index ->
                 val gov = availableGovernors[index]
                 val isSelected = gov.equals(defaultGov, ignoreCase = true)
                 val icon =

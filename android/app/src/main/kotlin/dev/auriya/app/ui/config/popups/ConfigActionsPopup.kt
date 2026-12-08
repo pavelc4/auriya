@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.auriya.app.ui.components.AuriyaDragHandle
+import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.config.components.BottomSheetHeader
 import dev.auriya.app.ui.config.components.RichSelectionCard
 import dev.auriya.shared.config.TomlParser
@@ -32,7 +33,7 @@ fun ConfigActionsPopup(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

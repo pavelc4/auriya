@@ -15,6 +15,7 @@ import dev.auriya.app.R
 import dev.auriya.app.data.stats.AutoRecordPrefs
 import dev.auriya.app.ui.components.ExpressiveList
 import dev.auriya.app.ui.components.ProfilePickerBottomSheet
+import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.games.detail.*
 import dev.auriya.shared.model.GameProfile
 
@@ -75,10 +76,10 @@ fun GameProfileScreen(
     var showThermalSheet by remember { mutableStateOf(false) }
     var showActionsSheet by remember { mutableStateOf(false) }
 
-    val modeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val govSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val thermalSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val actionsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val modeSheetState = rememberExpandedSheetState()
+    val govSheetState = rememberExpandedSheetState()
+    val thermalSheetState = rememberExpandedSheetState()
+    val actionsSheetState = rememberExpandedSheetState()
 
     var pendingDelete by remember { mutableStateOf(false) }
 

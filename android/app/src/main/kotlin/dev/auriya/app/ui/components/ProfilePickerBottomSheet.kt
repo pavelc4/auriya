@@ -92,7 +92,7 @@ fun ProfilePickerBottomSheet(
     title: String = stringResource(R.string.config_performance_profile),
     subtitle: String = stringResource(R.string.config_performance_profile_sub),
     presets: List<ProfilePreset> = DEFAULT_PROFILE_PRESETS,
-    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    sheetState: SheetState = rememberExpandedSheetState(),
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -118,7 +118,11 @@ fun ProfilePickerBottomSheet(
                         .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(presets.size) { i ->
+                items(
+                    count = presets.size,
+                    key = { i -> presets[i].id },
+                    contentType = { "profile_preset" },
+                ) { i ->
                     val p = presets[i]
                     val isSelected =
                         selectedProfile.equals(p.id, ignoreCase = true) ||

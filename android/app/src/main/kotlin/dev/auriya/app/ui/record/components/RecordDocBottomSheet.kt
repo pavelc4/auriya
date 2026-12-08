@@ -51,7 +51,7 @@ fun RecordDocBottomSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp),
         ) {
-            item {
+            item(key = "doc_header", contentType = "sheet_header") {
                 Column(
                     modifier =
                         Modifier
@@ -79,7 +79,11 @@ fun RecordDocBottomSheet(
                 }
             }
 
-            items(items) { item ->
+            items(
+                items = items,
+                key = { it.titleRes },
+                contentType = { "doc_item" },
+            ) { item ->
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,

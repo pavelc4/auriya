@@ -604,20 +604,7 @@ fun SettingsSliderCard(
                     )
                 }
 
-                val safeValue = if (value.isNaN()) valueRange.start else value.coerceIn(valueRange.start, valueRange.endInclusive)
-                val sliderState =
-                    remember(valueRange, steps) {
-                        SliderState(
-                            value = safeValue,
-                            steps = steps,
-                            trackRange = valueRange,
-                        )
-                    }
-                SideEffect(safeValue) {
-                    if (sliderState.value != safeValue) {
-                        sliderState.value = safeValue
-                    }
-                }
+                val sliderState = rememberSyncedSliderState(value = value, valueRange = valueRange, steps = steps)
                 Slider(
                     state = sliderState,
                     onValueChange = { newValue ->
@@ -800,4 +787,36 @@ internal fun getThermalInfo(preset: String): Pair<ImageVector, Int> {
         "thermal20" -> Icons.Outlined.DeviceThermostat to R.string.thermal_desc_thermal20
         else -> Icons.Outlined.Thermostat to R.string.thermal_desc_vendor
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberExpandedSheetState(): SheetState =
+    rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberSyncedSliderState(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+): SliderState {
+    val safeValue = if (value.isNaN()) valueRange.start else value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val sliderState =
+        remember(valueRange, steps) {
+            SliderState(
+                value = safeValue,
+                steps = steps,
+                trackRange = valueRange,
+            )
+        }
+    SideEffect(safeValue) {
+        if (sliderState.value != safeValue) {
+            sliderState.value = safeValue
+        }
+    }
+    return sliderState
 }

@@ -454,7 +454,7 @@ private fun ThermalDefaultSheet(
     onSelect: (Int?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -477,7 +477,7 @@ private fun ThermalDefaultSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp),
         ) {
-            item {
+            item(key = "thermal_header", contentType = "sheet_header") {
                 Column(
                     modifier =
                         Modifier
@@ -509,7 +509,11 @@ private fun ThermalDefaultSheet(
                 }
             }
 
-            items(options) { opt ->
+            items(
+                items = options,
+                key = { it },
+                contentType = { "thermal_option" },
+            ) { opt ->
                 val isSelected = opt == currentName
                 val (icon, subtitleRes) = getThermalInfo(opt)
                 val desc =

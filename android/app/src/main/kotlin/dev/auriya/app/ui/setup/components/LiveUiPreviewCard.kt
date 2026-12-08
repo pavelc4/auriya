@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.auriya.app.data.NavMode
 import dev.auriya.app.data.NavType
+import dev.auriya.app.ui.components.rememberSyncedSliderState
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -508,8 +509,9 @@ fun ThemeColorWidgetCompositionCard(
                 }
 
                 Column(modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                    val previewSliderState = rememberSyncedSliderState(value = 0.65f)
                     Slider(
-                        value = 0.65f,
+                        state = previewSliderState,
                         onValueChange = {},
                         modifier = Modifier.fillMaxWidth().height(16.dp),
                         colors =

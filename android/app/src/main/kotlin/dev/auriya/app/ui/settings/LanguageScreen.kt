@@ -156,7 +156,11 @@ fun LanguageScreen(onDismiss: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp),
                 ) {
-                    itemsIndexed(languageOptions, key = { _, lang -> lang.tag }) { index, lang ->
+                    itemsIndexed(
+                        items = languageOptions,
+                        key = { _, lang -> lang.tag },
+                        contentType = { _, _ -> "language_option" },
+                    ) { index, lang ->
                         val isSelected = currentLanguage == lang.tag
                         val shape = animatedItemShapeFor(index, languageOptions.size, isSelected = isSelected)
 

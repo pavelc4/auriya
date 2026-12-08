@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.StatusBadge
 import dev.auriya.app.ui.components.StatusTone
+import dev.auriya.app.ui.components.rememberSyncedSliderState
 import dev.auriya.app.ui.theme.AuriyaTokens
 
 @Composable
@@ -236,13 +237,14 @@ fun SliderRow(
             )
             StatusBadge(label = valueLabel, tone = StatusTone.PRIMARY)
         }
-        val safeValue = if (value.isNaN()) range.start else value.coerceIn(range.start, range.endInclusive)
+        val sliderState = rememberSyncedSliderState(value = value, valueRange = range, steps = steps)
         Slider(
-            value = safeValue,
-            onValueChange = onChange,
+            state = sliderState,
+            onValueChange = { newValue ->
+                sliderState.value = newValue
+                onChange(newValue)
+            },
             onValueChangeFinished = onValueChangeFinished,
-            valueRange = range,
-            steps = steps,
             colors =
                 SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,

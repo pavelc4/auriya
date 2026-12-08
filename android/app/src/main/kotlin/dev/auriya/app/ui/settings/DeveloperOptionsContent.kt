@@ -16,7 +16,6 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.ActionSettingItem
 import dev.auriya.app.ui.components.ClickableSettingItem
@@ -47,11 +47,10 @@ fun DeveloperOptionsContent(
     val context = LocalContext.current
     val currentContext by rememberUpdatedState(context)
 
-    // In-memory StateFlows scoped to viewModelScope: collectAsState avoids Lifecycle observer overhead.
-    val hasRoot by viewModel.hasRoot.collectAsState()
-    val daemonActive by viewModel.daemonActive.collectAsState()
-    val debugMode by viewModel.debugLogsEnabled.collectAsState()
-    val isExportingLogs by viewModel.isExportingLogs.collectAsState()
+    val hasRoot by viewModel.hasRoot.collectAsStateWithLifecycle()
+    val daemonActive by viewModel.daemonActive.collectAsStateWithLifecycle()
+    val debugMode by viewModel.debugLogsEnabled.collectAsStateWithLifecycle()
+    val isExportingLogs by viewModel.isExportingLogs.collectAsStateWithLifecycle()
     var showPreviewSupportSheet by remember { mutableStateOf(false) }
     var showPreviewUpdateSheet by remember { mutableStateOf(false) }
 

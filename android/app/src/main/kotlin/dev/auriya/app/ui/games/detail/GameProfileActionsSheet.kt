@@ -237,7 +237,11 @@ fun GovernorSelectionBottomSheet(
                 }
             }
 
-            items(options, key = { it }) { opt ->
+            items(
+                items = options,
+                key = { it },
+                contentType = { "governor_option" },
+            ) { opt ->
                 val isSelected = opt.equals(selectedGov, ignoreCase = true)
                 val (icon, subtitle) = getGovernorInfo(opt)
 
@@ -399,7 +403,11 @@ fun ThermalSelectionBottomSheet(
                 }
             }
 
-            items(options, key = { it }) { opt ->
+            items(
+                items = options,
+                key = { it },
+                contentType = { "thermal_option" },
+            ) { opt ->
                 val isSelected = opt.equals(selectedThermal, ignoreCase = true)
                 val (icon, subtitleRes) = getThermalInfo(opt)
                 val subtitle = stringResource(subtitleRes)

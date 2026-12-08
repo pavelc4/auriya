@@ -84,7 +84,7 @@ fun SessionsHistoryPane(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (isSelectionMode) {
-                        item(key = "selection_header") {
+                        item(key = "selection_header", contentType = "selection_header") {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -146,7 +146,11 @@ fun SessionsHistoryPane(
                         }
                     }
 
-                    items(sessions, key = { it.id }) { session ->
+                    items(
+                        items = sessions,
+                        key = { it.id },
+                        contentType = { "session_card" },
+                    ) { session ->
                         val isSelected = session.id in selectedIds
                         BenchmarkSessionCard(
                             session = session,

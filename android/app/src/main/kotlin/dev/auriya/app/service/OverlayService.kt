@@ -15,7 +15,6 @@ import android.os.IBinder
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -27,6 +26,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
@@ -328,9 +328,9 @@ class OverlayService :
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
                 setContent {
                     AuriyaTheme(prefs = null) {
-                        val config by prefs.configFlow.collectAsState()
+                        val config by prefs.configFlow.collectAsStateWithLifecycle()
                         if (config.hasEnabledMetrics()) {
-                            val telemetry by telemetryFlow.collectAsState()
+                            val telemetry by telemetryFlow.collectAsStateWithLifecycle()
 
                             val dragModifier =
                                 if (config.touchPassthrough) {

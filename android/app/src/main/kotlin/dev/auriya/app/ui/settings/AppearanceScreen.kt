@@ -38,6 +38,7 @@ import dev.auriya.app.ui.components.SettingsSubsection
 import dev.auriya.app.ui.components.SwitchSettingItem
 import dev.auriya.app.ui.components.animatedItemShapeFor
 import dev.auriya.app.ui.components.itemShapeFor
+import dev.auriya.app.ui.components.rememberSyncedSliderState
 import dev.auriya.app.ui.theme.GoogleSansRounded
 import dev.auriya.app.util.LocaleHelper
 import dev.auriya.app.viewmodel.ThemeViewModel
@@ -466,10 +467,17 @@ private fun AdjustCornerRadiusScreen(
                         modifier = Modifier.size(24.dp),
                     )
 
+                    val cornerSliderState =
+                        rememberSyncedSliderState(
+                            value = cornerRadius.toFloat(),
+                            valueRange = 0f..50f,
+                        )
                     Slider(
-                        value = cornerRadius.toFloat(),
-                        onValueChange = { onCornerRadiusChange(it.toInt()) },
-                        valueRange = 0f..50f,
+                        state = cornerSliderState,
+                        onValueChange = { newValue ->
+                            cornerSliderState.value = newValue
+                            onCornerRadiusChange(newValue.toInt())
+                        },
                         modifier = Modifier.weight(1f),
                     )
 

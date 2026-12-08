@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.AuriyaDragHandle
+import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.config.components.BottomSheetHeader
 import dev.auriya.app.ui.config.components.RichSelectionCard
 
@@ -29,7 +30,7 @@ fun TuneProfilePickerPopup(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedSheetState()
 
     val presets =
         listOf(
@@ -66,7 +67,7 @@ fun TuneProfilePickerPopup(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp),
         ) {
-            item {
+            item(key = "tune_profile_header", contentType = "sheet_header") {
                 BottomSheetHeader(
                     title =
                         androidx.compose.ui.res
@@ -75,7 +76,11 @@ fun TuneProfilePickerPopup(
                 )
             }
 
-            items(presets.size) { index ->
+            items(
+                count = presets.size,
+                key = { index -> presets[index].first },
+                contentType = { "tune_profile" },
+            ) { index ->
                 val (key, sub, desc) = presets[index]
                 val isSelected = key.equals(selectedMode, ignoreCase = true)
                 val icon =

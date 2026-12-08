@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.AuriyaPullToRefreshIndicator
 import dev.auriya.app.ui.components.ProfilePickerBottomSheet
+import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.home.components.*
 import dev.auriya.app.ui.theme.ExpTitleTypography
 import dev.auriya.app.viewmodel.UiViewModel
@@ -47,13 +48,13 @@ fun HomeScreen(
     val isDaemonRunning = systemInfo.pid != null && systemInfo.pid != "null"
     val uriHandler = LocalUriHandler.current
     var showProfileSheet by remember { mutableStateOf(false) }
-    val profileSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val profileSheetState = rememberExpandedSheetState()
 
     var isRefreshing by remember { mutableStateOf(false) }
     var refreshEpoch by remember { mutableIntStateOf(0) }
     val refreshState = rememberPullToRefreshState()
     var showInfoSheet by remember { mutableStateOf(false) }
-    val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val infoSheetState = rememberExpandedSheetState()
 
     if (showProfileSheet) {
         ProfilePickerBottomSheet(

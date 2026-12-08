@@ -28,7 +28,6 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -49,6 +48,7 @@ import dev.auriya.app.ui.components.AuriyaDragHandle
 import dev.auriya.app.ui.components.ExpressiveTypoHeroCard
 import dev.auriya.app.ui.components.itemShapeFor
 import dev.auriya.app.ui.components.monetTonalButtonColors
+import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.theme.AuriyaTokens
 import dev.auriya.app.ui.theme.ExpTitleTypography
 import dev.auriya.app.ui.theme.GoogleSansRounded
@@ -66,7 +66,7 @@ fun OtaUpdateBottomSheet(
     forceCheck: Boolean = false,
     previewPrompt: Boolean = false,
     onOpenSupport: (() -> Unit)? = null,
-    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    sheetState: SheetState = rememberExpandedSheetState(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

@@ -97,13 +97,19 @@ fun SliderSettingItem(
                 }
             }
 
-            val safeValue = if (value.isNaN()) valueRange.start else value.coerceIn(valueRange.start, valueRange.endInclusive)
+            val sliderState =
+                rememberSyncedSliderState(
+                    value = value,
+                    valueRange = valueRange,
+                    steps = steps,
+                )
             Slider(
-                value = safeValue,
-                onValueChange = onValueChange,
+                state = sliderState,
+                onValueChange = { newValue ->
+                    sliderState.value = newValue
+                    onValueChange(newValue)
+                },
                 onValueChangeFinished = onValueChangeFinished,
-                valueRange = valueRange,
-                steps = steps,
                 enabled = enabled,
                 colors =
                     SliderDefaults.colors(
