@@ -6,6 +6,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.googlefonts.GoogleFont
@@ -85,6 +86,27 @@ val GoogleSansRounded =
                     FontVariation.weight(FontWeight.Bold.weight),
                     FontVariation.Setting("ROND", GoogleSansFlexRond),
                 ),
+        ),
+    )
+
+val EditorialDisplaySerif =
+    FontFamily(
+        Font(
+            resId = R.font.noto_serif_display_semicondensed_bold,
+            weight = FontWeight.Bold,
+        ),
+        Font(
+            resId = R.font.noto_serif_display_semicondensed_black_italic,
+            weight = FontWeight.Black,
+            style = FontStyle.Italic,
+        ),
+    )
+
+val NimbusSansDisplay =
+    FontFamily(
+        Font(
+            resId = R.font.nimbus_sans_bold,
+            weight = FontWeight.Bold,
         ),
     )
 
