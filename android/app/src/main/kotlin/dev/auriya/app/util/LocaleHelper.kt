@@ -25,40 +25,12 @@ object LocaleHelper {
     val currentLanguage: kotlinx.coroutines.flow.StateFlow<String> = _currentLanguage
 
     /**
-     * Supported language BCP-47 tags in Auriya, synchronized with Crowdin target languages.
+     * Supported language BCP-47 tags matching androidResources.localeFilters.
      */
     val SUPPORTED_TAGS =
         listOf(
             "en",
             "id",
-            "zh-CN",
-            "zh-TW",
-            "ja",
-            "ko",
-            "ru",
-            "de",
-            "fr",
-            "es-ES",
-            "pt-BR",
-            "pt-PT",
-            "it",
-            "tr",
-            "uk",
-            "vi",
-            "pl",
-            "ar",
-            "cs",
-            "el",
-            "hu",
-            "nl",
-            "ro",
-            "sv-SE",
-            "da",
-            "fi",
-            "no",
-            "ca",
-            "af",
-            "sr",
         )
 
     fun getSystemLocale(): Locale =
