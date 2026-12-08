@@ -469,9 +469,17 @@
     <string name="about_buy_coffee">Buy a Coffee ?</string>
     <string name="about_buy_coffee_sub">Support development and show your appreciation</string>
     <string name="about_contributions_count">%1$d contrib.</string>
-    <string name="about_gpl_license">GPL-3.0 License</string>
-    <string name="about_wiki_sub">Technical documentation for Auriya and personal optimization experiments.</string>
+    <string name="about_gpl_license">Lisensi GPL-3.0</string>
+    <string name="about_foss_sub">Perangkat Lunak Gratis &amp; Sumber Terbuka</string>
+    <string name="about_wiki_sub">Dokumentasi teknis Auriya, panduan profil, dan arsitektur daemon.</string>
     <string name="about_open_source">Open source</string>
+    <string name="about_app_summary">Daemon performa Android tingkat kernel dan penstabil FPS untuk tuning per game.</string>
+    <string name="about_project_section">Proyek &amp; Dokumen</string>
+    <string name="about_project_sub">Lisensi, dokumentasi, dan repositori kode sumber.</string>
+    <string name="about_source_title">Repositori GitHub</string>
+    <string name="about_source_sub">Lihat kode sumber, isu, dan riwayat rilis</string>
+    <string name="about_contributors_view_all">Lihat Semua (%1$d) Kontributor</string>
+    <string name="about_contributors_show_less">Tampilkan Lebih Sedikit</string>
     <!--  Thermal preset descriptions  -->
     <string name="thermal_desc_default">Leave the vendor thermal profile untouched while this game runs.</string>
     <string name="thermal_desc_dynamic">Adaptive thermal profile balancing sustained performance and heat.</string>
@@ -554,7 +562,7 @@
     <string name="ota_error_headline">Tidak dapat memeriksa pembaruan</string>
     <string name="ota_changelog_heading">Catatan Rilis</string>
     <string name="ota_changelog_empty">Buka halaman rilis di GitHub untuk melihat catatan lengkapnya.</string>
-    <string name="ota_package_mode_module">Module Lengkap (terverifikasi SHA-256)</string>
+    <string name="ota_package_mode_module">ZIP modul lengkap</string>
     <string name="ota_package_mode_apk">APK Manager</string>
     <string name="ota_installing_busy">Memperbarui…</string>
     <string name="ota_action_flash_module">Flash Pembaruan Module</string>
@@ -570,9 +578,9 @@
     <string name="ota_action_view_update">Lihat Pembaruan</string>
     <string name="ota_action_support_dev">Dukung Pengembangan</string>
     <string name="ota_action_support_dev_sub">Buka tautan Ko-fi, GitHub Sponsors, dan Bintang</string>
-    <string name="ota_channel_stable">STABIL</string>
     <string name="ota_actions_heading">Aksi</string>
     <string name="ota_overview_latest_label">Rilis Terbaru</string>
+    <string name="ota_installed_version_label">Versi terpasang</string>
     <string name="ota_preview_install_notice">Mode pratinjau: OTA asli akan mengunduh dan memasang dari GitHub Releases</string>
     <string name="ota_action_reboot_now">Mulai Ulang</string>
     <string name="ota_downloading_simple">Mengunduh pembaruan…</string>
@@ -588,9 +596,8 @@
     <string name="about_sponsors_sub">Sponsori Auriya langsung lewat GitHub</string>
     <string name="about_star_title">Beri Bintang di GitHub</string>
     <string name="about_star_sub">Bantu pengguna lain menemukan proyek ini di GitHub</string>
-    <string name="support_prompt_eyebrow">Suka pakai Auriya?</string>
-    <string name="support_prompt_title">Dukung Pengembangan Auriya</string>
-    <string name="support_prompt_body">Auriya gratis dan open source. Memberi bintang di GitHub atau traktir kopi membantu pengembangan fitur dan dukungan perangkat.</string>
+    <string name="support_prompt_title">Dukung Developer</string>
+    <string name="support_prompt_body">Auriya gratis dan open source. Beri bintang di GitHub atau traktir kopi jika aplikasi ini bermanfaat.</string>
     <string name="support_action_donate">Donasi</string>
     <string name="support_action_star">Beri Bintang</string>
     <string name="support_donate_title">Terima Kasih!</string>
@@ -605,4 +612,16 @@
     <string name="dev_trigger_update_popup_desc">Pratinjau popup saat rilis baru tersedia</string>
     <string name="dev_trigger_open">Buka</string>
     <string name="dev_trigger_preview">Pratinjau</string>
+    <string name="ota_version_update_sub">Rilis v%1$s · Terpasang v%2$s</string>
+    <string name="hero_kinetic_about_top">AURIYA | AURIYA | AURIYA</string>
+    <string name="hero_kinetic_about_bottom">OPEN SOURCE | PENGOPTIMAL KERNEL | AURIYA | OPEN SOURCE</string>
+    <string name="hero_kinetic_ota_overview_top">UPDATE | UPDATE | UPDATE</string>
+    <string name="hero_kinetic_ota_overview_bottom">PEMBARUAN SISTEM | AURIYA | PEMBARUAN SISTEM | AURIYA</string>
+    <string name="hero_kinetic_ota_prompt_top">UPDATE BARU | UPDATE | UPDATE BARU</string>
+    <string name="hero_kinetic_ota_checking_top">UPDATE | MEMERIKSA | UPDATE</string>
+    <string name="hero_kinetic_ota_prompt_bottom">RILIS BARU | AURIYA | UPDATE | AURIYA</string>
+    <string name="hero_kinetic_support_top">SUPPORT | SUPPORT | SUPPORT</string>
+    <string name="hero_kinetic_support_bottom">TRAKTIR KOPI? | OPEN SOURCE | AURIYA | SUPPORT</string>
+    <string name="hero_kinetic_donate_top">TERIMA KASIH | SUPPORT | TERIMA KASIH</string>
+    <string name="hero_kinetic_donate_bottom">TRAKTIR KOPI? | OPEN SOURCE | AURIYA | SUPPORT</string>
 </resources>

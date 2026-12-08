@@ -7,12 +7,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,15 +43,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.auriya.app.R
+import dev.auriya.app.ui.theme.AuriyaTheme
 import dev.auriya.app.ui.theme.ExpTitleTypography
 import dev.auriya.app.ui.theme.GoogleSansRounded
 
@@ -77,7 +75,6 @@ fun SupportReminderBottomSheet(
     val context = LocalContext.current
     val motionScheme = MaterialTheme.motionScheme
     var page by remember { mutableStateOf(SupportSheetPage.PROMPT) }
-
     ModalBottomSheet(
         onDismissRequest = onSnooze,
         sheetState = sheetState,
@@ -126,7 +123,6 @@ private fun SupportPromptPage(
     onDismissForever: () -> Unit,
 ) {
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -135,66 +131,36 @@ private fun SupportPromptPage(
                 .padding(horizontal = 24.dp)
                 .padding(top = 8.dp, bottom = 20.dp),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .size(72.dp)
-                    .background(MaterialTheme.colorScheme.tertiaryContainer, MaterialShapes.Scallop12),
+        ExpressiveTypoHeroCard(
+            topKineticText = stringResource(R.string.hero_kinetic_support_top),
+            bottomKineticText = stringResource(R.string.hero_kinetic_support_bottom),
+            stageContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            stageContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ) {
-            Icon(
-                imageVector = Icons.Filled.LocalCafe,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier.size(30.dp),
+            Text(
+                text = stringResource(R.string.support_prompt_title),
+                style = ExpTitleTypography.displayMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.support_prompt_body),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = stringResource(R.string.support_prompt_eyebrow),
-            style = MaterialTheme.typography.labelLarge,
-            fontFamily = GoogleSansRounded,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = stringResource(R.string.support_prompt_title),
-            style =
-                ExpTitleTypography.titleMedium.copy(
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    lineHeight = 32.sp,
-                ),
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = stringResource(R.string.support_prompt_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-
         Spacer(modifier = Modifier.height(24.dp))
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Button(
                 onClick = onDonateClick,
                 shape = CircleShape,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                modifier = Modifier.weight(1f).widthIn(min = 140.dp).heightIn(min = 50.dp),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Favorite,
@@ -206,16 +172,15 @@ private fun SupportPromptPage(
                     text = stringResource(R.string.support_action_donate),
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
             FilledTonalButton(
                 onClick = onStarClick,
-                shape = CircleShape,
+                shape = MaterialTheme.shapes.large,
+                colors = monetTonalButtonColors(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                modifier = Modifier.weight(1f).widthIn(min = 140.dp).heightIn(min = 50.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_github),
@@ -227,8 +192,6 @@ private fun SupportPromptPage(
                     text = stringResource(R.string.support_action_star),
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -237,12 +200,8 @@ private fun SupportPromptPage(
 
         FilledTonalButton(
             onClick = onSnooze,
-            shape = CircleShape,
-            colors =
-                ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
+            shape = MaterialTheme.shapes.large,
+            colors = monetTonalButtonColors(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Text(
@@ -256,7 +215,7 @@ private fun SupportPromptPage(
 
         TextButton(
             onClick = onDismissForever,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp),
         ) {
             Text(
                 text = stringResource(R.string.support_prompt_never),
@@ -274,7 +233,6 @@ private fun SupportDonatePage(
     onBack: () -> Unit,
 ) {
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -283,45 +241,30 @@ private fun SupportDonatePage(
                 .padding(horizontal = 24.dp)
                 .padding(top = 8.dp, bottom = 24.dp),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .size(64.dp)
-                    .background(MaterialTheme.colorScheme.secondaryContainer, MaterialShapes.Puffy),
+        ExpressiveTypoHeroCard(
+            topKineticText = stringResource(R.string.hero_kinetic_donate_top),
+            bottomKineticText = stringResource(R.string.hero_kinetic_donate_bottom),
+            stageContainerColor =
+                lerp(
+                    MaterialTheme.colorScheme.primaryContainer,
+                    MaterialTheme.colorScheme.secondaryContainer,
+                    0.30f,
+                ),
+            stageContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ) {
-            Icon(
-                imageVector = Icons.Filled.Favorite,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(26.dp),
+            Text(
+                text = stringResource(R.string.support_donate_title),
+                style = ExpTitleTypography.displayMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.support_donate_sub),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = stringResource(R.string.support_donate_title),
-            style =
-                ExpTitleTypography.titleMedium.copy(
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    lineHeight = 32.sp,
-                ),
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = stringResource(R.string.support_donate_sub),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -332,13 +275,13 @@ private fun SupportDonatePage(
                 subtitle = stringResource(R.string.about_kofi_sub),
                 shape = DonateTopRowShape,
                 badgeShape = MaterialShapes.PixelCircle,
-                badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
+                badgeColor = MaterialTheme.colorScheme.primaryContainer,
                 onClick = { onOpenUrl(KOFI_SUPPORT_URL) },
             ) {
                 Icon(
                     imageVector = Icons.Filled.LocalCafe,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -347,13 +290,18 @@ private fun SupportDonatePage(
                 subtitle = stringResource(R.string.about_sponsors_sub),
                 shape = DonateBottomRowShape,
                 badgeShape = DonateBadgeShape,
-                badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                badgeColor =
+                    lerp(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.secondaryContainer,
+                        0.40f,
+                    ),
                 onClick = { onOpenUrl(GITHUB_SPONSORS_URL) },
             ) {
                 Icon(
                     imageVector = Icons.Filled.Favorite,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -363,7 +311,8 @@ private fun SupportDonatePage(
 
         FilledTonalButton(
             onClick = onBack,
-            shape = CircleShape,
+            shape = MaterialTheme.shapes.large,
+            colors = monetTonalButtonColors(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Text(
@@ -385,5 +334,23 @@ private fun openSupportUrl(
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         context.startActivity(intent)
+    }
+}
+
+@Preview(name = "Support light phone", widthDp = 360, heightDp = 800)
+@Preview(name = "Support dark phone", widthDp = 360, heightDp = 800, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Support expanded", widthDp = 640, heightDp = 800)
+@Preview(name = "Support large text", widthDp = 360, heightDp = 800, fontScale = 2f, locale = "in")
+@Composable
+private fun SupportPromptPagePreview() {
+    AuriyaTheme {
+        androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            SupportPromptPage(
+                onDonateClick = {},
+                onStarClick = {},
+                onSnooze = {},
+                onDismissForever = {},
+            )
+        }
     }
 }

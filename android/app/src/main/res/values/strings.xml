@@ -513,8 +513,16 @@
     <string name="about_buy_coffee_sub">Support development and show your appreciation</string>
     <string name="about_contributions_count">%1$d contrib.</string>
     <string name="about_gpl_license">GPL-3.0 License</string>
+    <string name="about_foss_sub">Free &amp; Open Source Software</string>
     <string name="about_wiki_sub">Technical documentation for Auriya and personal optimization experiments.</string>
     <string name="about_open_source">Open source</string>
+    <string name="about_app_summary">Kernel-level Android performance daemon and FPS stabilizer built for per-game tuning.</string>
+    <string name="about_project_section">Project &amp; Docs</string>
+    <string name="about_project_sub">License, documentation, and source repository.</string>
+    <string name="about_source_title">GitHub Repository</string>
+    <string name="about_source_sub">Inspect source code, issues, and release history</string>
+    <string name="about_contributors_view_all">View All (%1$d) Contributors</string>
+    <string name="about_contributors_show_less">Show Less</string>
 
     <!--  Thermal preset descriptions  -->
     <string name="thermal_desc_default">Leave the vendor thermal profile untouched while this game runs.</string>
@@ -600,7 +608,7 @@
     <string name="ota_error_headline">Could not check for updates</string>
     <string name="ota_changelog_heading">Release Notes</string>
     <string name="ota_changelog_empty">Open the release page on GitHub to view full release notes.</string>
-    <string name="ota_package_mode_module">Full Module (SHA-256 verified)</string>
+    <string name="ota_package_mode_module">Full module ZIP</string>
     <string name="ota_package_mode_apk">Manager APK</string>
     <string name="ota_installing_busy">Updating…</string>
     <string name="ota_action_flash_module">Flash Module Update</string>
@@ -616,9 +624,9 @@
     <string name="ota_action_view_update">View Update</string>
     <string name="ota_action_support_dev">Support Development</string>
     <string name="ota_action_support_dev_sub">Open Ko-fi, GitHub Sponsors, and Star links</string>
-    <string name="ota_channel_stable">STABLE</string>
     <string name="ota_actions_heading">Actions</string>
     <string name="ota_overview_latest_label">Latest Release</string>
+    <string name="ota_installed_version_label">Installed version</string>
     <string name="ota_preview_install_notice">Preview mode: real OTA downloads and flashes from GitHub Releases</string>
     <string name="ota_action_reboot_now">Reboot Now</string>
     <string name="ota_downloading_simple">Downloading update…</string>
@@ -634,9 +642,8 @@
     <string name="about_sponsors_sub">Sponsor Auriya directly on GitHub</string>
     <string name="about_star_title">Star on GitHub</string>
     <string name="about_star_sub">Help others discover the project on GitHub</string>
-    <string name="support_prompt_eyebrow">Enjoying Auriya?</string>
-    <string name="support_prompt_title">Support Auriya\'s Development</string>
-    <string name="support_prompt_body">Auriya is free and open source. Starring the repository or buying a coffee helps sustain ongoing device and kernel work.</string>
+    <string name="support_prompt_title">Support Dev</string>
+    <string name="support_prompt_body">Auriya is free and open source. Star the repo or buy a coffee if it helps your device.</string>
     <string name="support_action_donate">Donate</string>
     <string name="support_action_star">Star GitHub</string>
     <string name="support_donate_title">Thank You!</string>
@@ -651,5 +658,17 @@
     <string name="dev_trigger_update_popup_desc">Preview the startup new-release update prompt</string>
     <string name="dev_trigger_open">Open</string>
     <string name="dev_trigger_preview">Preview</string>
+    <string name="ota_version_update_sub">Release v%1$s · Installed v%2$s</string>
+    <string name="hero_kinetic_about_top">AURIYA | AURIYA | AURIYA</string>
+    <string name="hero_kinetic_about_bottom">OPEN SOURCE | KERNEL OPTIMIZER | AURIYA | OPEN SOURCE</string>
+    <string name="hero_kinetic_ota_overview_top">UPDATE | UPDATE | UPDATE</string>
+    <string name="hero_kinetic_ota_overview_bottom">SYSTEM UPDATE | AURIYA | SYSTEM UPDATE | AURIYA</string>
+    <string name="hero_kinetic_ota_prompt_top">NEW UPDATE | UPDATE | NEW UPDATE</string>
+    <string name="hero_kinetic_ota_checking_top">UPDATE | CHECKING | UPDATE</string>
+    <string name="hero_kinetic_ota_prompt_bottom">NEW RELEASE | AURIYA | UPDATE | AURIYA</string>
+    <string name="hero_kinetic_support_top">SUPPORT | SUPPORT | SUPPORT</string>
+    <string name="hero_kinetic_support_bottom">BUY COFFEE? | OPEN SOURCE | AURIYA | SUPPORT</string>
+    <string name="hero_kinetic_donate_top">THANK YOU | SUPPORT | THANK YOU</string>
+    <string name="hero_kinetic_donate_bottom">BUY COFFEE? | OPEN SOURCE | AURIYA | SUPPORT</string>
 
 </resources>

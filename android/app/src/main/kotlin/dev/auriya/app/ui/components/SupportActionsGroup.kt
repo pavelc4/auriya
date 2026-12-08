@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material3.Icon
@@ -22,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -52,13 +52,13 @@ fun SupportActionsGroup(
             subtitle = stringResource(R.string.about_kofi_sub),
             shape = TopRowShape,
             badgeShape = MaterialShapes.PixelCircle,
-            badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
+            badgeColor = MaterialTheme.colorScheme.primaryContainer,
             onClick = { onOpenUrl(KOFI_SUPPORT_URL) },
         ) {
             Icon(
                 imageVector = Icons.Filled.LocalCafe,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -67,13 +67,13 @@ fun SupportActionsGroup(
             subtitle = stringResource(R.string.about_sponsors_sub),
             shape = MiddleRowShape,
             badgeShape = BadgeShape,
-            badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+            badgeColor = lerp(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.secondaryContainer, 0.40f),
             onClick = { onOpenUrl(GITHUB_SPONSORS_URL) },
         ) {
             Icon(
                 imageVector = Icons.Filled.Favorite,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -108,7 +108,7 @@ fun SupportActionRow(
     Surface(
         onClick = onClick,
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = monetCardColor(tintRatio = 0.18f),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -146,13 +146,6 @@ fun SupportActionRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }

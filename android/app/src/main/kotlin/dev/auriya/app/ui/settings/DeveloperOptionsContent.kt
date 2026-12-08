@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.auriya.app.R
-import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.ui.components.ActionSettingItem
 import dev.auriya.app.ui.components.ClickableSettingItem
 import dev.auriya.app.ui.components.InfoSettingItem
@@ -65,13 +64,9 @@ fun DeveloperOptionsContent(
     }
 
     if (showPreviewUpdateSheet) {
-        val previewState =
-            remember(currentContext, hasRoot) {
-                OtaUpdateManager.getInstance(currentContext).createPreviewAvailableState(hasRoot)
-            }
         OtaUpdateBottomSheet(
-            initialAvailable = previewState,
             mode = OtaSheetMode.UPDATE_PROMPT,
+            previewPrompt = true,
             onDismiss = { showPreviewUpdateSheet = false },
         )
     }
