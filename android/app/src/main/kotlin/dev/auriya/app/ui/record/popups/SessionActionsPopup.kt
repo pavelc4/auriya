@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TableChart
@@ -19,7 +18,6 @@ import dev.auriya.app.data.stats.BenchmarkSession
 import dev.auriya.app.ui.components.AuriyaDragHandle
 import dev.auriya.app.ui.config.components.BottomSheetHeader
 import dev.auriya.app.ui.config.components.RichSelectionCard
-import dev.auriya.app.ui.record.panes.copyMarkdownReport
 import dev.auriya.app.ui.record.panes.exportSessionCsvDirect
 import dev.auriya.app.ui.record.panes.shareSessionCsv
 
@@ -87,22 +85,7 @@ fun SessionActionsPopup(
                 )
             }
 
-            // 3. Copy Markdown Summary
-            item {
-                RichSelectionCard(
-                    title = stringResource(dev.auriya.app.R.string.record_copy_markdown),
-                    subtitle = stringResource(dev.auriya.app.R.string.record_copy_markdown_sub),
-                    description = stringResource(dev.auriya.app.R.string.record_copy_markdown_desc),
-                    icon = Icons.Outlined.ContentCopy,
-                    selected = false,
-                    onClick = {
-                        copyMarkdownReport(context, session)
-                        onDismiss()
-                    },
-                )
-            }
-
-            // 4. Delete Session
+            // 3. Delete Session
             item {
                 RichSelectionCard(
                     title = stringResource(dev.auriya.app.R.string.record_delete_session),

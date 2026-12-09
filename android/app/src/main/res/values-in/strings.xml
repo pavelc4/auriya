@@ -237,7 +237,6 @@
     <!--  Record: session actions  -->
     <string name="record_save_csv_desc">Generates and saves the full second-by-second CSV dataset directly to your Download/auriya directory without opening share dialogs.</string>
     <string name="record_share_csv_desc">Open Android\'s sharing sheet to send the CSV file directly to Google Sheets, Microsoft Excel, Drive, or messaging apps.</string>
-    <string name="record_copy_markdown_desc">Formats benchmark stats into clean Markdown text and copies it to your clipboard for quick sharing in chats and forums.</string>
     <string name="record_delete_session_desc">Permanently remove this recording file from your device local storage.</string>
     <!--  Record: detail panes  -->
     <string name="record_thermal_insight">Thermal Insight</string>
@@ -412,8 +411,6 @@
     <string name="record_save_csv_sub">Disimpan ke Download/auriya/</string>
     <string name="record_share_csv">Bagikan File CSV</string>
     <string name="record_share_csv_sub">Buka di Sheets / Excel / WhatsApp</string>
-    <string name="record_copy_markdown">Salin Ringkasan Markdown</string>
-    <string name="record_copy_markdown_sub">Ekspor ke Papan Klip</string>
     <string name="record_delete_session">Hapus Sesi Benchmark</string>
     <string name="record_delete_session_sub">Penghapusan Permanen</string>
     <string name="record_sec_performance_metrics">PERFORMA &amp; METRIK</string>

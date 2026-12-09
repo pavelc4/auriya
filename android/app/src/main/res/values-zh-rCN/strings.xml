@@ -236,7 +236,6 @@
     <!--  Record: session actions  -->
     <string name="record_save_csv_desc">直接将完整的逐秒 CSV 数据集生成并保存到 Download/auriya 目录，无需打开分享对话框。</string>
     <string name="record_share_csv_desc">打开 Android 分享面板，将 CSV 文件直接发送至 Google 表格、Microsoft Excel、云端硬盘或聊天应用。</string>
-    <string name="record_copy_markdown_desc">将性能测试数据格式化整洁的 Markdown 文本并复制到剪贴板，方便在聊天和论坛中分享。</string>
     <string name="record_delete_session_desc">从设备本地存储中永久删除此录制文件。</string>
     <!--  Record: detail panes  -->
     <string name="record_thermal_insight">温控洞察</string>
@@ -411,8 +410,6 @@
     <string name="record_save_csv_sub">保存至 Download/auriya/</string>
     <string name="record_share_csv">分享 CSV 文件</string>
     <string name="record_share_csv_sub">使用 Sheets / Excel / WhatsApp 打开</string>
-    <string name="record_copy_markdown">复制 Markdown 摘要</string>
-    <string name="record_copy_markdown_sub">复制到剪贴板</string>
     <string name="record_delete_session">删除性能测试记录</string>
     <string name="record_delete_session_sub">永久删除</string>
     <string name="record_sec_performance_metrics">性能指标</string>
