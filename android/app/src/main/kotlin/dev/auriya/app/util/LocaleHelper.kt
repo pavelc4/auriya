@@ -25,13 +25,22 @@ object LocaleHelper {
     val currentLanguage: kotlinx.coroutines.flow.StateFlow<String> = _currentLanguage
 
     /**
-     * Supported language BCP-47 tags matching androidResources.localeFilters.
+     * Reads supported BCP-47 tags discovered at build time from packaged `res/values-*`
+     * resources, falling back to `"en"` when unavailable.
      */
-    val SUPPORTED_TAGS =
-        listOf(
-            "en",
-            "id",
-        )
+    fun getSupportedTags(context: Context): List<String> =
+        runCatching {
+            parseSupportedTagsCsv(context.getString(R.string.auriya_supported_locales))
+        }.getOrElse { listOf("en") }
+
+    internal fun parseSupportedTagsCsv(csv: String): List<String> =
+        csv
+            .split(',')
+            .mapNotNull { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) null else normalizeTag(trimmed)
+            }.distinct()
+            .ifEmpty { listOf("en") }
 
     fun getSystemLocale(): Locale =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -63,8 +72,8 @@ object LocaleHelper {
             ),
         )
 
-        // 2. Dynamic generation for all supported language tags
-        for (tag in SUPPORTED_TAGS) {
+        // 2. Dynamic generation for all packaged language tags
+        for (tag in getSupportedTags(context)) {
             list.add(
                 SupportedLanguage(
                     tag = tag,
@@ -160,7 +169,7 @@ object LocaleHelper {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val locales = context.getSystemService(LocaleManager::class.java)?.applicationLocales
             if (locales != null && !locales.isEmpty) {
-                return SUPPORTED_TAGS.firstOrNull { tag ->
+                return getSupportedTags(context).firstOrNull { tag ->
                     val target = parseLocale(tag)
                     locales.getFirstMatch(arrayOf(target.toLanguageTag(), target.language, tag)) != null
                 } ?: SYSTEM

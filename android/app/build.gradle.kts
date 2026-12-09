@@ -54,6 +54,46 @@ android {
         }
     }
 
+    // Discover app locales from res/values-*/strings.xml so adding a new
+    // translation folder enables it automatically without editing code.
+    val localeQualifiers =
+        file("src/main/res")
+            .listFiles()
+            ?.asSequence()
+            ?.filter { dir ->
+                dir.isDirectory &&
+                    dir.name.startsWith("values-") &&
+                    file("${dir.path}/strings.xml").exists()
+            }?.map { it.name.removePrefix("values-") }
+            ?.sorted()
+            ?.toList()
+            .orEmpty()
+
+    val discoveredLocaleFilters =
+        buildList {
+            add("en")
+            for (q in localeQualifiers) {
+                add(q)
+                if (q == "in") add("id")
+                if (q.contains("-r")) add(q.substringBefore("-r"))
+            }
+        }.distinct()
+
+    val discoveredSupportedTags =
+        buildList {
+            add("en")
+            if ("in" in localeQualifiers || "id" in localeQualifiers) add("id")
+            for (q in localeQualifiers) {
+                val bcp47 =
+                    when {
+                        q.startsWith("b+") -> q.removePrefix("b+").replace("+", "-")
+                        q == "in" -> "id"
+                        else -> q.replace("-r", "-")
+                    }
+                if (bcp47 !in this) add(bcp47)
+            }
+        }
+
     defaultConfig {
         applicationId = "dev.auriya.app"
         minSdk = 30
@@ -65,11 +105,13 @@ android {
         // is intentionally empty to avoid a conflict with the splits
         // DSL in AGP 9+.
 
+        resValue("string", "auriya_supported_locales", discoveredSupportedTags.joinToString(","))
+
         vectorDrawables.useSupportLibrary = true
     }
 
     androidResources {
-        localeFilters += listOf("en", "id", "in")
+        localeFilters += discoveredLocaleFilters
     }
 
     signingConfigs {
@@ -118,6 +160,7 @@ android {
 
     buildFeatures {
         compose = true
+        resValues = true
         buildConfig = false
         aidl = false
         shaders = false
