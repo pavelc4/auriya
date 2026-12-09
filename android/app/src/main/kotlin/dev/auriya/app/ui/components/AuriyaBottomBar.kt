@@ -99,8 +99,9 @@ private fun StandardBar(
                 bottomStart = 0.dp,
                 bottomEnd = 0.dp,
             ),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 2.dp,
+        shadowElevation = 8.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         NavigationBar(
@@ -287,7 +288,7 @@ private fun ModernStandardBar(
                 bottomStart = 0.dp,
                 bottomEnd = 0.dp,
             ),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 2.dp,
         shadowElevation = 8.dp,
         modifier = Modifier.fillMaxWidth(),
