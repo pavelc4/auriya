@@ -94,11 +94,10 @@ fun ProfilePickerBottomSheet(
     presets: List<ProfilePreset> = DEFAULT_PROFILE_PRESETS,
     sheetState: SheetState = rememberExpandedSheetState(),
 ) {
-    ModalBottomSheet(
+    AuriyaModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = { AuriyaDragHandle() },
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier =

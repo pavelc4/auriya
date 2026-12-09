@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
@@ -45,6 +44,7 @@ import dev.auriya.app.data.update.OtaSheetState
 import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.data.update.isSafeGithubUrl
 import dev.auriya.app.ui.components.AuriyaDragHandle
+import dev.auriya.app.ui.components.AuriyaModalBottomSheet
 import dev.auriya.app.ui.components.ExpressiveTypoHeroCard
 import dev.auriya.app.ui.components.itemShapeFor
 import dev.auriya.app.ui.components.monetTonalButtonColors
@@ -83,11 +83,10 @@ fun OtaUpdateBottomSheet(
         }
     }
 
-    ModalBottomSheet(
+    AuriyaModalBottomSheet(
         onDismissRequest = { if (!controller.isBusy) onDismiss() },
         sheetState = sheetState,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !controller.isBusy),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         dragHandle = { AuriyaDragHandle() },
         shape = SheetTopShape,
     ) {

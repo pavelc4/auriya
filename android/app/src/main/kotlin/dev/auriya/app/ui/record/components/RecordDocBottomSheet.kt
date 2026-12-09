@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.auriya.app.ui.components.AuriyaDragHandle
+import dev.auriya.app.ui.components.AuriyaModalBottomSheet
 import dev.auriya.app.ui.theme.ExpTitleTypography
 
 data class DocItem(
@@ -36,10 +37,9 @@ fun RecordDocBottomSheet(
     onDismiss: () -> Unit,
     sheetState: SheetState,
 ) {
-    ModalBottomSheet(
+    AuriyaModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         dragHandle = { AuriyaDragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {

@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import dev.auriya.app.data.stats.BenchmarkSession
 import dev.auriya.app.ui.components.AuriyaDragHandle
+import dev.auriya.app.ui.components.AuriyaModalBottomSheet
 import dev.auriya.app.ui.config.components.BottomSheetHeader
 import dev.auriya.app.ui.config.components.RichSelectionCard
 import dev.auriya.app.ui.record.panes.exportSessionCsvDirect
@@ -33,10 +34,9 @@ fun SessionActionsPopup(
     if (!show || session == null) return
     val context = LocalContext.current
 
-    ModalBottomSheet(
+    AuriyaModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         dragHandle = { AuriyaDragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {

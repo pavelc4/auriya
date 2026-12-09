@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.AuriyaDragHandle
+import dev.auriya.app.ui.components.AuriyaModalBottomSheet
 import dev.auriya.app.ui.components.StatusBadge
 import dev.auriya.app.ui.components.monetCardColor
 import dev.auriya.app.ui.components.monetTonalButtonColors
@@ -171,10 +172,9 @@ fun AuriyaInfoBottomSheet(
             else -> arch
         }
 
-    ModalBottomSheet(
+    AuriyaModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         dragHandle = { AuriyaDragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {

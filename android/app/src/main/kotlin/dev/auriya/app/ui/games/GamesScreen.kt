@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.data.AppIconCache
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
+import dev.auriya.app.ui.components.AuriyaModalBottomSheet
 import dev.auriya.app.ui.components.AuriyaPullToRefreshIndicator
 import dev.auriya.app.ui.components.bouncyClickable
 import dev.auriya.app.ui.components.rememberExpandedSheetState
@@ -506,10 +507,9 @@ private fun GamesInfoBottomSheet(
     onDismiss: () -> Unit,
     sheetState: SheetState,
 ) {
-    ModalBottomSheet(
+    AuriyaModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         dragHandle = {
             dev.auriya.app.ui.components
                 .AuriyaDragHandle()

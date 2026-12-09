@@ -450,10 +450,9 @@ private fun ThermalDefaultSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberExpandedSheetState()
-    ModalBottomSheet(
+    AuriyaModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         dragHandle = { AuriyaDragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {

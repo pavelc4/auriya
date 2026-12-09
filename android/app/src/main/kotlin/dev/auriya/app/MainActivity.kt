@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.auriya.app.ui.components.ProvideModalBlurState
+import dev.auriya.app.ui.components.modalBackdropBlur
 import dev.auriya.app.ui.navigation.AuriyaNavigation
 import dev.auriya.app.ui.theme.AuriyaTheme
 import dev.auriya.app.util.LocaleHelper
@@ -68,10 +71,14 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
-                        AuriyaNavigation(
-                            viewModel = viewModel,
-                            themeViewModel = themeViewModel,
-                        )
+                        ProvideModalBlurState { modalBlurState ->
+                            Box(modifier = Modifier.fillMaxSize().modalBackdropBlur(modalBlurState)) {
+                                AuriyaNavigation(
+                                    viewModel = viewModel,
+                                    themeViewModel = themeViewModel,
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -31,7 +31,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,10 +71,9 @@ fun SupportReminderBottomSheet(
     val context = LocalContext.current
     val motionScheme = MaterialTheme.motionScheme
     var page by remember { mutableStateOf(SupportSheetPage.PROMPT) }
-    ModalBottomSheet(
+    AuriyaModalBottomSheet(
         onDismissRequest = onSnooze,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         dragHandle = { AuriyaDragHandle() },
         shape = SheetTopShape,
     ) {
