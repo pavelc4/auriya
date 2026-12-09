@@ -176,6 +176,11 @@ impl Daemon {
             stock
         };
 
+        crate::platform::vendor::walt::sync_from_settings(
+            cfg.settings.walt.enabled,
+            cfg.settings.walt.auto_tune,
+        );
+
         let shared_settings = Arc::new(RwLock::new(cfg.settings));
         let shared_gamelist = Arc::new(RwLock::new(Arc::new(cfg.gamelist)));
 
@@ -317,6 +322,18 @@ impl Daemon {
                         debug!(target: "auriya::daemon", "Settings reloaded. Updated FAS tuning parameters.");
                     }
                 }
+
+                crate::platform::vendor::walt::sync_from_settings(
+                    new_settings.walt.enabled,
+                    new_settings.walt.auto_tune,
+                );
+                self.ceiling_config.default = new_settings
+                    .ceiling
+                    .default
+                    .parse::<crate::platform::cpu::ceiling::CeilingLevel>()
+                    .unwrap_or(crate::platform::cpu::ceiling::CeilingLevel::Balance);
+                self.ceiling_config.low_freq_little_khz = new_settings.ceiling.low_freq_little_khz;
+                self.ceiling_config.low_freq_big_khz = new_settings.ceiling.low_freq_big_khz;
 
                 if let Ok(mut shared) = self._shared_settings.write() {
                     *shared = new_settings;

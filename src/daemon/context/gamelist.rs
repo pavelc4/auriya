@@ -19,11 +19,16 @@ impl DaemonContext {
     /// Process reload command: reloads gamelist and balance governor.
     pub fn reload(&self) -> String {
         let gl_result = self.reload_gamelist();
-        if let (Ok(new_settings), Ok(mut g)) = (
-            crate::core::config::Settings::load(crate::core::config::settings_path()),
-            self.balance_governor.write(),
-        ) {
-            *g = new_settings.cpu.default_governor;
+        if let Ok(new_settings) =
+            crate::core::config::Settings::load(crate::core::config::settings_path())
+        {
+            crate::platform::vendor::walt::sync_from_settings(
+                new_settings.walt.enabled,
+                new_settings.walt.auto_tune,
+            );
+            if let Ok(mut g) = self.balance_governor.write() {
+                *g = new_settings.cpu.default_governor;
+            }
         }
         match gl_result {
             Ok(n) => format!("OK RELOADED {n}\n"),

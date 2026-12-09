@@ -395,3 +395,25 @@ fn test_simulation_multi_soc_architecture_matrix() {
     );
     assert_eq!(sm7125_tuning.coloc_busy_hysteresis_enable_cpus, 192); // CPUs 6,7 => 64 + 128 = 192
 }
+
+#[test]
+fn test_walt_sync_from_settings_updates_flags() {
+    use auriya::platform::vendor::walt;
+
+    walt::sync_from_settings(false, false);
+    assert_eq!(walt::state_flags(), (false, false));
+
+    walt::sync_from_settings(true, false);
+    assert_eq!(walt::state_flags(), (true, false));
+
+    let resp_disable = walt::set_enabled(false);
+    assert!(resp_disable.starts_with("OK WALT DISABLED"));
+    assert_eq!(walt::state_flags(), (false, false));
+
+    let resp_auto = walt::set_auto_tune(true);
+    assert!(resp_auto.starts_with("OK WALT AUTO_TUNE ENABLED"));
+    assert_eq!(walt::state_flags(), (false, true));
+
+    walt::sync_from_settings(true, true);
+    assert_eq!(walt::state_flags(), (true, true));
+}

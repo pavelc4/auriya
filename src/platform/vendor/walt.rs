@@ -286,19 +286,43 @@ pub fn apply_normal() -> Result<()> {
     apply_mode(WaltProfileMode::Balance)
 }
 
+/// Sync WALT enabled and auto-tune state from loaded settings.
+pub fn sync_from_settings(enabled: bool, auto_tune: bool) {
+    with_walt(|state| {
+        state.enabled = enabled;
+        state.auto_tune = auto_tune;
+        match (is_walt_supported(), state.enabled, state.active) {
+            (false, _, _) | (true, true, false) => {}
+            (true, false, _) => {
+                let _ = restore_stock_internal(state);
+            }
+            (true, true, true) => {
+                let _ = apply_mode_internal(state, state.current_mode);
+            }
+        }
+    });
+}
+
+/// Return current runtime `(enabled, auto_tune)` flags.
+pub fn state_flags() -> (bool, bool) {
+    with_walt(|state| (state.enabled, state.auto_tune))
+}
+
 /// Enable or disable WALT tuning at runtime.
 pub fn set_enabled(enabled: bool) -> String {
     with_walt(|state| {
         state.enabled = enabled;
-        match enabled {
-            false => {
+        match (enabled, is_walt_supported()) {
+            (false, true) => {
                 let _ = restore_stock_internal(state);
                 "OK WALT DISABLED (STOCK RESTORED)".to_string()
             }
-            true => {
+            (false, false) => "OK WALT DISABLED".to_string(),
+            (true, true) => {
                 let _ = apply_mode_internal(state, state.current_mode);
                 "OK WALT ENABLED".to_string()
             }
+            (true, false) => "OK WALT ENABLED (UNSUPPORTED)".to_string(),
         }
     })
 }
@@ -307,12 +331,13 @@ pub fn set_enabled(enabled: bool) -> String {
 pub fn set_auto_tune(auto_tune: bool) -> String {
     with_walt(|state| {
         state.auto_tune = auto_tune;
-        match auto_tune {
-            true => {
+        match (auto_tune, is_walt_supported()) {
+            (true, true) => {
                 let _ = apply_mode_internal(state, state.current_mode);
                 "OK WALT AUTO_TUNE ENABLED".to_string()
             }
-            false => "OK WALT AUTO_TUNE DISABLED".to_string(),
+            (true, false) => "OK WALT AUTO_TUNE ENABLED (UNSUPPORTED)".to_string(),
+            (false, _) => "OK WALT AUTO_TUNE DISABLED".to_string(),
         }
     })
 }
