@@ -138,6 +138,8 @@ jobs:
           EOF
       - name: Build Android APK
         working-directory: ./android
+        env:
+          DISCORD_CLIENT_ID: ${{ vars.DISCORD_CLIENT_ID || secrets.DISCORD_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleRelease
