@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -36,8 +37,10 @@ import dev.auriya.app.data.update.OtaSheetState
 import dev.auriya.app.data.update.OtaUpdateManager
 import dev.auriya.app.ui.components.AuriyaBottomBar
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
+import dev.auriya.app.ui.components.AuriyaMotion
 import dev.auriya.app.ui.components.AuriyaNavItem
 import dev.auriya.app.ui.components.SupportReminderBottomSheet
+import dev.auriya.app.ui.components.recordBackdrop
 import dev.auriya.app.ui.config.ConfigScreen
 import dev.auriya.app.ui.games.GameProfileScreen
 import dev.auriya.app.ui.games.GamesPane
@@ -231,31 +234,54 @@ fun AuriyaNavigation(
                         transitionSpec = {
                             if (targetState is AppRoute.Main) {
                                 (
-                                    scaleIn(initialScale = 0.94f, animationSpec = tween(220, easing = EaseOutCubic)) +
-                                        fadeIn(animationSpec = tween(200))
+                                    scaleIn(
+                                        initialScale = AuriyaMotion.RECEDE_SCALE,
+                                        animationSpec =
+                                            tween(
+                                                AuriyaMotion.ROUTE_CLOSE_MILLIS,
+                                                easing = AuriyaMotion.RouteCloseEasing,
+                                            ),
+                                    ) +
+                                        fadeIn(
+                                            animationSpec =
+                                                tween(
+                                                    durationMillis = 320,
+                                                    easing = AuriyaMotion.RouteCloseEasing,
+                                                ),
+                                        )
                                 ).togetherWith(
                                     (
-                                        slideOutHorizontally(targetOffsetX = { it }) +
-                                            fadeOut(animationSpec = tween(180, easing = EaseInCubic))
+                                        slideOutHorizontally(
+                                            targetOffsetX = { it },
+                                            animationSpec =
+                                                tween(
+                                                    AuriyaMotion.ROUTE_CLOSE_MILLIS,
+                                                    easing = AuriyaMotion.RouteCloseEasing,
+                                                ),
+                                        ) +
+                                            fadeOut(
+                                                animationSpec =
+                                                    tween(
+                                                        durationMillis = 280,
+                                                        easing = AuriyaMotion.RouteCloseEasing,
+                                                    ),
+                                            )
                                     ),
                                 )
                             } else {
                                 (
                                     slideInHorizontally(
-                                        initialOffsetX = {
-                                            it
-                                        },
-                                        animationSpec =
-                                            spring(
-                                                stiffness = Spring.StiffnessMediumLow,
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                            ),
+                                        initialOffsetX = { it },
+                                        animationSpec = AuriyaMotion.RouteEnterSlideSpring,
                                     ) +
                                         fadeIn(animationSpec = tween(220))
                                 ).togetherWith(
                                     (
-                                        scaleOut(targetScale = 0.94f, animationSpec = tween(180, easing = EaseInCubic)) +
-                                            fadeOut(animationSpec = tween(180))
+                                        scaleOut(
+                                            targetScale = AuriyaMotion.RECEDE_SCALE,
+                                            animationSpec = AuriyaMotion.RecedeScaleSpring,
+                                        ) +
+                                            fadeOut(animationSpec = tween(220))
                                     ),
                                 )
                             }
@@ -346,12 +372,14 @@ fun AuriyaNavigation(
                                 val navType = themePrefs?.navType ?: NavType.LEGACY
                                 val cornerRadius = themePrefs?.cornerRadius ?: 24
                                 val showBottomBar = editingGameProfile == null && selectedGameProfile == null && subScreen == SubScreen.None
+                                val backdropLayer = rememberGraphicsLayer()
 
                                 Box(
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
                                     AnimatedContent(
                                         targetState = activeTab,
+                                        modifier = Modifier.fillMaxSize().recordBackdrop(backdropLayer),
                                         transitionSpec = {
                                             val targetIndex = NavigationTab.entries.indexOf(targetState)
                                             val initialIndex = NavigationTab.entries.indexOf(initialState)
@@ -359,42 +387,26 @@ fun AuriyaNavigation(
                                             if (isForward) {
                                                 (
                                                     slideInHorizontally(
-                                                        animationSpec =
-                                                            spring(
-                                                                stiffness = Spring.StiffnessMediumLow,
-                                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                            ),
-                                                        initialOffsetX = { fullWidth -> (fullWidth * 0.2f).toInt() },
-                                                    ) + fadeIn(animationSpec = tween(200, easing = EaseOutCubic))
+                                                        animationSpec = AuriyaMotion.TabSlideSpring,
+                                                        initialOffsetX = { fullWidth -> (fullWidth * 0.14f).toInt() },
+                                                    ) + fadeIn(animationSpec = tween(220, easing = EaseOutCubic))
                                                 ).togetherWith(
                                                     slideOutHorizontally(
-                                                        animationSpec =
-                                                            spring(
-                                                                stiffness = Spring.StiffnessMediumLow,
-                                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                            ),
-                                                        targetOffsetX = { fullWidth -> -(fullWidth * 0.2f).toInt() },
-                                                    ) + fadeOut(animationSpec = tween(160, easing = EaseInCubic)),
+                                                        animationSpec = AuriyaMotion.TabSlideSpring,
+                                                        targetOffsetX = { fullWidth -> -(fullWidth * 0.14f).toInt() },
+                                                    ) + fadeOut(animationSpec = tween(170, easing = EaseInCubic)),
                                                 )
                                             } else {
                                                 (
                                                     slideInHorizontally(
-                                                        animationSpec =
-                                                            spring(
-                                                                stiffness = Spring.StiffnessMediumLow,
-                                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                            ),
-                                                        initialOffsetX = { fullWidth -> -(fullWidth * 0.2f).toInt() },
-                                                    ) + fadeIn(animationSpec = tween(200, easing = EaseOutCubic))
+                                                        animationSpec = AuriyaMotion.TabSlideSpring,
+                                                        initialOffsetX = { fullWidth -> -(fullWidth * 0.14f).toInt() },
+                                                    ) + fadeIn(animationSpec = tween(220, easing = EaseOutCubic))
                                                 ).togetherWith(
                                                     slideOutHorizontally(
-                                                        animationSpec =
-                                                            spring(
-                                                                stiffness = Spring.StiffnessMediumLow,
-                                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                            ),
-                                                        targetOffsetX = { fullWidth -> (fullWidth * 0.2f).toInt() },
-                                                    ) + fadeOut(animationSpec = tween(160, easing = EaseInCubic)),
+                                                        animationSpec = AuriyaMotion.TabSlideSpring,
+                                                        targetOffsetX = { fullWidth -> (fullWidth * 0.14f).toInt() },
+                                                    ) + fadeOut(animationSpec = tween(170, easing = EaseInCubic)),
                                                 )
                                             }
                                         },
@@ -472,6 +484,7 @@ fun AuriyaNavigation(
                                                 mode = navMode,
                                                 type = navType,
                                                 cornerRadius = cornerRadius,
+                                                backdropLayer = backdropLayer,
                                             )
                                         }
                                     }
