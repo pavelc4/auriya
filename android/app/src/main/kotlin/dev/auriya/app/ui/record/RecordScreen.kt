@@ -29,10 +29,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.auriya.app.R
 import dev.auriya.app.data.stats.BenchmarkSession
+import dev.auriya.app.ui.components.AnimatedTickerText
+import dev.auriya.app.ui.components.LocalAuriyaHaptics
+import dev.auriya.app.ui.components.LocalCardCornerDp
 import dev.auriya.app.ui.components.SettingsMenuItem
 import dev.auriya.app.ui.components.SettingsSubsection
-import dev.auriya.app.ui.components.itemShapeFor
+import dev.auriya.app.ui.components.bouncyClickable
+import dev.auriya.app.ui.components.expressiveItemShapeFor
+import dev.auriya.app.ui.components.monetCardColor
 import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.record.components.DocItem
 import dev.auriya.app.ui.record.components.RecordDocBottomSheet
@@ -370,8 +376,10 @@ fun RecordScreen(
                     }
                 }
 
+                val haptics = LocalAuriyaHaptics.current
                 FilledIconButton(
                     onClick = {
+                        haptics.click()
                         if (activeSubScreen == RecordSubScreen.SESSION_DETAIL) {
                             showSessionActionsPopup = true
                         } else {
@@ -483,27 +491,31 @@ fun RecordScreen(
                 }
 
                 RecordSubScreen.NONE -> {
+                    val haptics = LocalAuriyaHaptics.current
+                    val cardCorner = LocalCardCornerDp.current
                     // --- CLEAN CONFIG-STYLE MENU HUB ---
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
                     ) {
                         val roundFps by viewModel.roundFps.collectAsStateWithLifecycle()
                         val lastSession = benchmarkSessions.firstOrNull()
+                        val thermal = liveStats?.thermal
+                        val battery = liveStats?.battery
                         LazyColumn(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 16.dp),
-                            contentPadding = PaddingValues(top = 16.dp, bottom = 120.dp),
+                            contentPadding = PaddingValues(top = 16.dp, bottom = 124.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             // Latest Benchmark FPS Hero Card
-                            item {
+                            item(key = "record_hero", contentType = "record_hero") {
                                 Surface(
-                                    shape = RoundedCornerShape(24.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = RoundedCornerShape(cardCorner),
+                                    color = monetCardColor(tintRatio = 0.16f),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Column(
@@ -566,19 +578,19 @@ fun RecordScreen(
                                                     "--"
                                                 }
 
-                                            Text(
+                                            AnimatedTickerText(
                                                 text = displayFpsText,
                                                 style =
                                                     ExpTitleTypography.titleLarge.copy(
                                                         fontSize = 42.sp,
-                                                        fontWeight = FontWeight.Black,
-                                                        color =
-                                                            if (lastSession != null) {
-                                                                MaterialTheme.colorScheme.primary
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                                            },
                                                     ),
+                                                fontWeight = FontWeight.Black,
+                                                color =
+                                                    if (lastSession != null) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
                                             )
                                             Text(
                                                 text = "FPS",
@@ -611,15 +623,58 @@ fun RecordScreen(
                                 }
                             }
 
+                            // --- Section 0: Live Sensors Strip ---
+                            item(key = "record_live_sensors", contentType = "live_sensors") {
+                                val cpuText =
+                                    thermal?.cpu_c?.let { "%.1f °C".format(it) }
+                                        ?: androidx.compose.ui.res.stringResource(R.string.record_sensor_standby)
+                                val batteryText =
+                                    when {
+                                        battery?.pct != null && thermal?.battery_c != null ->
+                                            "${battery.pct}% · %.1f °C".format(thermal.battery_c)
+                                        battery?.pct != null -> "${battery.pct}%"
+                                        else -> androidx.compose.ui.res.stringResource(R.string.record_sensor_standby)
+                                    }
+
+                                SettingsSubsection(
+                                    title = androidx.compose.ui.res.stringResource(R.string.record_sec_live_sensors),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        LiveSensorPill(
+                                            icon = Icons.Outlined.DeviceThermostat,
+                                            label = androidx.compose.ui.res.stringResource(R.string.record_sensor_cpu),
+                                            value = cpuText,
+                                            cornerDp = cardCorner,
+                                            onClick = {
+                                                haptics.click()
+                                                activeSubScreen = RecordSubScreen.THERMALS
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        LiveSensorPill(
+                                            icon = Icons.Outlined.BatteryChargingFull,
+                                            label = androidx.compose.ui.res.stringResource(R.string.record_sensor_battery),
+                                            value = batteryText,
+                                            cornerDp = cardCorner,
+                                            onClick = {
+                                                haptics.click()
+                                                activeSubScreen = RecordSubScreen.BATTERY
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+
                             // --- Section 1: Benchmark & Hardware ---
-                            item {
+                            item(key = "record_metrics", contentType = "record_metrics") {
                                 SettingsSubsection(
                                     androidx.compose.ui.res
                                         .stringResource(dev.auriya.app.R.string.record_sec_performance_metrics),
                                 ) {
-                                    val thermal = liveStats?.thermal
-                                    val battery = liveStats?.battery
-
                                     // Item 0: FPS & Frametimes
                                     SettingsMenuItem(
                                         icon = Icons.Outlined.Speed,
@@ -640,7 +695,7 @@ fun RecordScreen(
                                                     .stringResource(dev.auriya.app.R.string.record_no_benchmark_yet)
                                             },
                                         onClick = { activeSubScreen = RecordSubScreen.FPS_DETAILS },
-                                        shape = itemShapeFor(0, 3),
+                                        shape = expressiveItemShapeFor(0, 3),
                                     )
 
                                     // Item 1: Thermals
@@ -658,7 +713,7 @@ fun RecordScreen(
                                                 "Hardware temperature monitoring"
                                             },
                                         onClick = { activeSubScreen = RecordSubScreen.THERMALS },
-                                        shape = itemShapeFor(1, 3),
+                                        shape = expressiveItemShapeFor(1, 3),
                                     )
 
                                     // Item 2: Battery
@@ -674,13 +729,13 @@ fun RecordScreen(
                                                 "Power state, discharge rate, and health"
                                             },
                                         onClick = { activeSubScreen = RecordSubScreen.BATTERY },
-                                        shape = itemShapeFor(2, 3),
+                                        shape = expressiveItemShapeFor(2, 3),
                                     )
                                 }
                             }
 
                             // --- Section 2: Benchmark History ---
-                            item {
+                            item(key = "record_history", contentType = "record_history") {
                                 SettingsSubsection(
                                     androidx.compose.ui.res
                                         .stringResource(dev.auriya.app.R.string.record_sec_benchmark_sessions),
@@ -701,13 +756,94 @@ fun RecordScreen(
                                                     .stringResource(dev.auriya.app.R.string.record_no_sessions_recorded_yet)
                                             },
                                         onClick = { activeSubScreen = RecordSubScreen.SESSIONS },
-                                        shape = itemShapeFor(0, 1),
+                                        shape = expressiveItemShapeFor(0, 1),
                                     )
+                                }
+                            }
+
+                            if (benchmarkSessions.isNotEmpty()) {
+                                val recent = benchmarkSessions.take(2)
+                                item(key = "record_recent_runs", contentType = "recent_runs") {
+                                    SettingsSubsection(
+                                        title = androidx.compose.ui.res.stringResource(R.string.record_sec_recent_sessions),
+                                    ) {
+                                        recent.forEachIndexed { idx, session ->
+                                            val avg = dev.auriya.app.data.AppPrefs.formatFps(session.avgFps, roundFps)
+                                            SettingsMenuItem(
+                                                icon = Icons.AutoMirrored.Filled.ShowChart,
+                                                title = session.appLabel.ifBlank { session.packageName },
+                                                subtitle = "$avg FPS · ${formatDuration(session.durationSeconds)} · ${session.profile.uppercase()}",
+                                                onClick = {
+                                                    selectedSession = session
+                                                    activeSubScreen = RecordSubScreen.SESSION_DETAIL
+                                                },
+                                                shape = expressiveItemShapeFor(idx, recent.size),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveSensorPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String,
+    cornerDp: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pillShape = RoundedCornerShape(cornerDp)
+    Surface(
+        shape = pillShape,
+        color = monetCardColor(tintRatio = 0.14f),
+        modifier =
+            modifier
+                .clip(pillShape)
+                .bouncyClickable(scaleDown = 0.97f, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
