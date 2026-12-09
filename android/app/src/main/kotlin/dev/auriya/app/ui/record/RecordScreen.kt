@@ -631,7 +631,7 @@ fun RecordScreen(
                                 val batteryText =
                                     when {
                                         battery?.pct != null && thermal?.battery_c != null ->
-                                            "${battery.pct}% · %.1f °C".format(thermal.battery_c)
+                                            "${battery.pct}% · ${"%.1f".format(thermal.battery_c)} °C"
                                         battery?.pct != null -> "${battery.pct}%"
                                         else -> androidx.compose.ui.res.stringResource(R.string.record_sensor_standby)
                                     }
