@@ -96,14 +96,11 @@ android {
 
     defaultConfig {
         applicationId = "dev.auriya.app"
-        minSdk = 30
+        minSdk = 33
         targetSdk = 37
         versionCode = auriyaVersionCode
         versionName = auriyaVersionName
 
-        // ABI filtering is handled by splits.abi below; the ndk block
-        // is intentionally empty to avoid a conflict with the splits
-        // DSL in AGP 9+.
 
         resValue("string", "auriya_supported_locales", discoveredSupportedTags.joinToString(","))
 
