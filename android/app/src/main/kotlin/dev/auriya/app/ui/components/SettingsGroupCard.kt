@@ -153,6 +153,23 @@ fun itemShapeFor(
     }
 
 /**
+ * Grouped M3 Expressive item shape synced with [LocalCardCornerDp].
+ */
+@Composable
+fun expressiveItemShapeFor(
+    index: Int,
+    total: Int,
+    innerCorner: Dp = 6.dp,
+): RoundedCornerShape {
+    val outer by animateDpAsState(
+        targetValue = (LocalCardCornerDp.current + 2.dp).coerceIn(14.dp, 32.dp),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "expressive-outer-corner",
+    )
+    return itemShapeFor(index = index, total = total, outerCorner = outer, innerCorner = innerCorner)
+}
+
+/**
  * Calculates adaptive Material 3 Expressive corner shapes for grouped vertical items.
  *
  * Modeled after ShinkaiWalls design:
@@ -221,11 +238,18 @@ fun SettingsMenuItem(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(LocalCardCornerDp.current),
 ) {
+    val haptics = LocalAuriyaHaptics.current
     Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .bouncyClickable(scaleDown = 0.985f) {
+                    haptics.click()
+                    onClick()
+                },
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {

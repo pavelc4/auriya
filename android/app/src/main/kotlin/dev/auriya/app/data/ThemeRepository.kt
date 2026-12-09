@@ -17,6 +17,23 @@ enum class NavType { LEGACY, MODERN }
 
 enum class DarkThemeMode { FOLLOW_SYSTEM, LIGHT, DARK }
 
+enum class MotionSpeed(
+    val speedMultiplier: Float,
+    val label: String,
+) {
+    OFF(0f, "Off"),
+    RELAXED(0.75f, "0.75x"),
+    SMOOTH(1f, "1.0x"),
+    SNAPPY(1.5f, "1.5x"),
+    TURBO(2f, "2.0x"),
+}
+
+enum class HapticStrength {
+    OFF,
+    SOFT,
+    CRISP,
+}
+
 data class ThemePrefs(
     val seedColor: Int = ThemeRepository.DEFAULT_SEED,
     val useDynamicColor: Boolean = true,
@@ -26,6 +43,10 @@ data class ThemePrefs(
     val darkThemeMode: DarkThemeMode = DarkThemeMode.FOLLOW_SYSTEM,
     val isAmoled: Boolean = false,
     val isSetupCompleted: Boolean = false,
+    val blurRadiusDp: Int = 22,
+    val motionSpeed: MotionSpeed = MotionSpeed.SMOOTH,
+    val cardCornerDp: Int = 24,
+    val hapticStrength: HapticStrength = HapticStrength.CRISP,
 ) {
     val isOobeCompleted: Boolean get() = isSetupCompleted
 }
@@ -48,6 +69,10 @@ class ThemeRepository(
         private val DARK_MODE = stringPreferencesKey("dark_theme_mode")
         private val AMOLED = intPreferencesKey("is_amoled")
         private val OOBE_COMPLETED = intPreferencesKey("oobe_completed")
+        private val BLUR_RADIUS = intPreferencesKey("blur_radius_dp")
+        private val MOTION_SPEED = stringPreferencesKey("motion_speed")
+        private val CARD_CORNER_DP = intPreferencesKey("card_corner_dp")
+        private val HAPTIC_STRENGTH = stringPreferencesKey("haptic_strength")
         const val DEFAULT_SEED = 0xFF2E7D32.toInt()
     }
 
@@ -77,6 +102,18 @@ class ThemeRepository(
                 }.getOrDefault(DarkThemeMode.FOLLOW_SYSTEM),
             isAmoled = cache.getBoolean("is_amoled", false),
             isSetupCompleted = cache.getBoolean("oobe_completed", false),
+            blurRadiusDp = cache.getInt("blur_radius_dp", 22).coerceIn(0, 28),
+            motionSpeed =
+                runCatching {
+                    MotionSpeed.valueOf(cache.getString("motion_speed", MotionSpeed.SMOOTH.name) ?: MotionSpeed.SMOOTH.name)
+                }.getOrDefault(MotionSpeed.SMOOTH),
+            cardCornerDp = cache.getInt("card_corner_dp", 24).coerceIn(14, 32),
+            hapticStrength =
+                runCatching {
+                    HapticStrength.valueOf(
+                        cache.getString("haptic_strength", HapticStrength.CRISP.name) ?: HapticStrength.CRISP.name,
+                    )
+                }.getOrDefault(HapticStrength.CRISP),
         )
     }
 
@@ -92,6 +129,10 @@ class ThemeRepository(
             .putString("dark_theme_mode", prefs.darkThemeMode.name)
             .putBoolean("is_amoled", prefs.isAmoled)
             .putBoolean("oobe_completed", prefs.isSetupCompleted)
+            .putInt("blur_radius_dp", prefs.blurRadiusDp)
+            .putString("motion_speed", prefs.motionSpeed.name)
+            .putInt("card_corner_dp", prefs.cardCornerDp)
+            .putString("haptic_strength", prefs.hapticStrength.name)
             .apply()
     }
 
@@ -113,6 +154,14 @@ class ThemeRepository(
                             .getOrDefault(DarkThemeMode.FOLLOW_SYSTEM),
                     isAmoled = (p[AMOLED] ?: 0) == 1,
                     isSetupCompleted = (p[OOBE_COMPLETED] ?: 0) == 1,
+                    blurRadiusDp = (p[BLUR_RADIUS] ?: 22).coerceIn(0, 28),
+                    motionSpeed =
+                        runCatching { MotionSpeed.valueOf(p[MOTION_SPEED] ?: MotionSpeed.SMOOTH.name) }
+                            .getOrDefault(MotionSpeed.SMOOTH),
+                    cardCornerDp = (p[CARD_CORNER_DP] ?: 24).coerceIn(14, 32),
+                    hapticStrength =
+                        runCatching { HapticStrength.valueOf(p[HAPTIC_STRENGTH] ?: HapticStrength.CRISP.name) }
+                            .getOrDefault(HapticStrength.CRISP),
                 )
             }.onEach(::writeCache)
 
@@ -152,4 +201,20 @@ class ThemeRepository(
     }
 
     suspend fun setOobeCompleted(completed: Boolean) = setSetupCompleted(completed)
+
+    suspend fun setBlurRadiusDp(radiusDp: Int) {
+        context.themeDataStore.edit { it[BLUR_RADIUS] = radiusDp.coerceIn(0, 28) }
+    }
+
+    suspend fun setMotionSpeed(speed: MotionSpeed) {
+        context.themeDataStore.edit { it[MOTION_SPEED] = speed.name }
+    }
+
+    suspend fun setCardCornerDp(cornerDp: Int) {
+        context.themeDataStore.edit { it[CARD_CORNER_DP] = cornerDp.coerceIn(14, 32) }
+    }
+
+    suspend fun setHapticStrength(strength: HapticStrength) {
+        context.themeDataStore.edit { it[HAPTIC_STRENGTH] = strength.name }
+    }
 }

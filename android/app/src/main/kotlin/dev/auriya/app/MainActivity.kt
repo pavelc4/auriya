@@ -2,6 +2,7 @@ package dev.auriya.app
 
 import android.content.Context
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,9 +21,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.auriya.app.data.ThemePrefs
+import dev.auriya.app.ui.components.AuriyaMotionScale
+import dev.auriya.app.ui.components.LocalAuriyaHaptics
+import dev.auriya.app.ui.components.LocalBlurIntensityDp
+import dev.auriya.app.ui.components.LocalCardCornerDp
 import dev.auriya.app.ui.components.ProvideModalBlurState
 import dev.auriya.app.ui.components.modalBackdropBlur
+import dev.auriya.app.ui.components.rememberAuriyaHaptics
 import dev.auriya.app.ui.navigation.AuriyaNavigation
 import dev.auriya.app.ui.theme.AuriyaTheme
 import dev.auriya.app.util.LocaleHelper
@@ -34,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     // Observable configuration state to trigger instant Compose recomposition on system QS toggle
     private var configurationState by mutableStateOf(Configuration())
+    private var systemScaleObserver: ContentObserver? = null
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrapContext(newBase))
@@ -49,20 +60,35 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         LocaleHelper.applySavedLocale(this)
         enableEdgeToEdge()
+        systemScaleObserver = AuriyaMotionScale.followSystemScale(this)
         configurationState = Configuration(resources.configuration)
-        setContent {
+        val motionRecomposer =
+            window.decorView.createLifecycleAwareWindowRecomposer(
+                coroutineContext = AuriyaMotionScale.durationScale,
+                lifecycle = lifecycle,
+            )
+        setContent(parent = motionRecomposer) {
             val config = configurationState
             val prefs by themeViewModel.prefs.collectAsStateWithLifecycle()
+            val resolvedPrefs = prefs ?: ThemePrefs()
             val currentLanguage by LocaleHelper.currentLanguage.collectAsStateWithLifecycle()
             val baseContext = LocalContext.current
             val localizedContext =
                 remember(baseContext, currentLanguage, config) {
                     LocaleHelper.wrapContext(baseContext, currentLanguage)
                 }
+            val auriyaHaptics = rememberAuriyaHaptics(resolvedPrefs.hapticStrength)
+
+            SideEffect {
+                AuriyaMotionScale.speed = resolvedPrefs.motionSpeed
+            }
 
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
                 LocalConfiguration provides config,
+                LocalAuriyaHaptics provides auriyaHaptics,
+                LocalBlurIntensityDp provides resolvedPrefs.blurRadiusDp.dp,
+                LocalCardCornerDp provides resolvedPrefs.cardCornerDp.dp,
                 androidx.activity.compose.LocalActivityResultRegistryOwner provides this@MainActivity,
                 androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides this@MainActivity,
             ) {
@@ -93,5 +119,11 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         viewModel.setActive(false)
+    }
+
+    override fun onDestroy() {
+        systemScaleObserver?.let { contentResolver.unregisterContentObserver(it) }
+        systemScaleObserver = null
+        super.onDestroy()
     }
 }

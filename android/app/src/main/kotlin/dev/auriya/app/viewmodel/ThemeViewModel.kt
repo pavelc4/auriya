@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.auriya.app.data.DarkThemeMode
+import dev.auriya.app.data.HapticStrength
+import dev.auriya.app.data.MotionSpeed
 import dev.auriya.app.data.NavMode
 import dev.auriya.app.data.NavType
 import dev.auriya.app.data.ThemePrefs
@@ -42,4 +44,12 @@ class ThemeViewModel(
     fun setSetupCompleted(completed: Boolean) = viewModelScope.launch { repo.setSetupCompleted(completed) }
 
     fun setOobeCompleted(completed: Boolean) = setSetupCompleted(completed)
+
+    fun setBlurRadiusDp(radiusDp: Int) = viewModelScope.launch { repo.setBlurRadiusDp(radiusDp) }
+
+    fun setMotionSpeed(speed: MotionSpeed) = viewModelScope.launch { repo.setMotionSpeed(speed) }
+
+    fun setCardCornerDp(cornerDp: Int) = viewModelScope.launch { repo.setCardCornerDp(cornerDp) }
+
+    fun setHapticStrength(strength: HapticStrength) = viewModelScope.launch { repo.setHapticStrength(strength) }
 }

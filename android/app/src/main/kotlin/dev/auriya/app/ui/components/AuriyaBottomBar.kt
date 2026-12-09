@@ -173,11 +173,12 @@ private fun FloatingPillBar(
                     .padding(bottom = 16.dp, top = AuriyaTokens.padding.smaller),
             horizontalArrangement = Arrangement.Center,
         ) {
+            val blurDp = LocalBlurIntensityDp.current
             FrostedBackdropSurface(
                 backdropLayer = backdropLayer,
                 shape = RoundedCornerShape(AuriyaTokens.rounding.full),
                 tintColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f),
-                blurSpec = BlurRadiusSpec.uniform(22.dp),
+                blurSpec = BlurRadiusSpec.uniform(blurDp),
             ) {
                 Row(
                     modifier =
@@ -226,12 +227,15 @@ private fun PillNavItem(
     )
     val interactionSource = remember { MutableInteractionSource() }
 
+    val haptics = LocalAuriyaHaptics.current
     Box(
         modifier =
             Modifier
                 .height(52.dp)
-                .bouncyClickable(scaleDown = 0.94f, onClick = onClick)
-                .clip(CircleShape)
+                .bouncyClickable(scaleDown = 0.94f) {
+                    if (!selected) haptics.segment()
+                    onClick()
+                }.clip(CircleShape)
                 .background(bg)
                 .padding(horizontal = if (selected) 20.dp else 16.dp),
         contentAlignment = Alignment.Center,
@@ -427,11 +431,14 @@ private fun ModernStandardBar(
             bottomStart = 0.dp,
             bottomEnd = 0.dp,
         )
+    val blurDp = LocalBlurIntensityDp.current
+    val startBlur = (blurDp * 0.65f).coerceAtLeast(0.dp)
+    val endBlur = (blurDp * 1.25f).coerceAtMost(32.dp)
     FrostedBackdropSurface(
         backdropLayer = backdropLayer,
         shape = barShape,
         tintColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-        blurSpec = BlurRadiusSpec.verticalGradient(startRadius = 14.dp, endRadius = 28.dp),
+        blurSpec = BlurRadiusSpec.verticalGradient(startRadius = startBlur, endRadius = endBlur),
         modifier = Modifier.fillMaxWidth(),
     ) {
         ModernNavRow(
@@ -474,11 +481,12 @@ private fun ModernFloatingBar(
                     .padding(bottom = 16.dp, top = AuriyaTokens.padding.smaller, start = 16.dp, end = 16.dp),
             horizontalArrangement = Arrangement.Center,
         ) {
+            val blurDp = LocalBlurIntensityDp.current
             FrostedBackdropSurface(
                 backdropLayer = backdropLayer,
                 shape = RoundedCornerShape(cornerRadius.dp),
                 tintColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f),
-                blurSpec = BlurRadiusSpec.uniform(22.dp),
+                blurSpec = BlurRadiusSpec.uniform(blurDp),
                 modifier = Modifier.widthIn(max = 380.dp).fillMaxWidth(),
             ) {
                 ModernNavRow(
@@ -505,6 +513,7 @@ private fun ModernNavRow(
     indicatorTopPaddingDp: Float,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = LocalAuriyaHaptics.current
     val pill = rememberNavPill(selectedIndex)
     val pillBaseColor = MaterialTheme.colorScheme.primary
 
@@ -515,7 +524,10 @@ private fun ModernNavRow(
                     pill = pill,
                     tabCount = items.size,
                     selectedIndex = selectedIndex,
-                    onPick = onSelect,
+                    onPick = { target ->
+                        if (target != selectedIndex) haptics.segment()
+                        onSelect(target)
+                    },
                 ).drawBehind {
                     val lift = pill.lift.value
                     val grow = lift * 3.dp.toPx()
@@ -546,7 +558,10 @@ private fun ModernNavRow(
                 item = item,
                 selected = selectedIndex == index,
                 indicatorTopPaddingDp = indicatorTopPaddingDp,
-                onClick = { onSelect(index) },
+                onClick = {
+                    if (selectedIndex != index) haptics.segment()
+                    onSelect(index)
+                },
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         }

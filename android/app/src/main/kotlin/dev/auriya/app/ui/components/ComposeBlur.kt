@@ -75,9 +75,11 @@ fun FrostedBackdropSurface(
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
     content: @Composable () -> Unit,
 ) {
+    val effectiveBlur = LocalBlurIntensityDp.current
+    val blurEnabled = backdropLayer != null && effectiveBlur > 0.dp
     val origin = remember { BackdropOriginState() }
     val baseModifier =
-        if (backdropLayer != null) {
+        if (blurEnabled) {
             modifier.onLayoutRectChanged(debounceMillis = 0L, throttleMillis = 0L) { bounds ->
                 val next = bounds.positionInRoot
                 if (origin.positionInRoot != next) {
@@ -89,7 +91,7 @@ fun FrostedBackdropSurface(
         }
 
     Box(modifier = baseModifier.clip(shape).border(width = 0.75.dp, color = borderColor, shape = shape)) {
-        if (backdropLayer != null) {
+        if (blurEnabled) {
             Box(
                 modifier =
                     Modifier
@@ -129,7 +131,8 @@ fun ProgressiveBottomBackdropScrim(
     modifier: Modifier = Modifier,
     maxBlurRadius: Dp = 20.dp,
 ) {
-    if (backdropLayer == null) return
+    val effectiveBlur = minOf(maxBlurRadius, LocalBlurIntensityDp.current)
+    if (backdropLayer == null || effectiveBlur <= 0.dp) return
     val origin = remember { BackdropOriginState() }
     Box(
         modifier =
@@ -158,7 +161,7 @@ fun ProgressiveBottomBackdropScrim(
                 Modifier
                     .matchParentSize()
                     .blur {
-                        blurRadiusSpec = BlurRadiusSpec.verticalGradient(startRadius = 0.dp, endRadius = maxBlurRadius)
+                        blurRadiusSpec = BlurRadiusSpec.verticalGradient(startRadius = 0.dp, endRadius = effectiveBlur)
                         edgeTreatment = BlurredEdgeTreatment.Rectangle
                     }.drawBehind {
                         clipRect {
@@ -211,6 +214,7 @@ fun Modifier.modalBackdropBlur(
     state: ModalBlurState,
     maxBlur: Dp = 18.dp,
 ): Modifier {
+    val targetBlur = (LocalBlurIntensityDp.current * 0.85f).coerceAtMost(maxBlur)
     val progress by animateFloatAsState(
         targetValue = if (state.isBlurred) 1f else 0f,
         animationSpec = ModalBlurSpring,
@@ -222,7 +226,7 @@ fun Modifier.modalBackdropBlur(
             scaleX = s
             scaleY = s
         }.blur {
-            val radius = maxBlur * progress
+            val radius = targetBlur * progress
             blurRadiusSpec = BlurRadiusSpec.uniform(if (radius > 0.5.dp) radius else 0.dp)
             edgeTreatment = BlurredEdgeTreatment.Rectangle
         }
@@ -266,13 +270,24 @@ fun AuriyaModalBottomSheet(
         }
     }
 
+    val blurEnabled = LocalBlurIntensityDp.current > 0.dp
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
         shape = shape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.24f),
+        containerColor =
+            if (blurEnabled) {
+                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+        scrimColor =
+            if (blurEnabled) {
+                MaterialTheme.colorScheme.scrim.copy(alpha = 0.24f)
+            } else {
+                MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f)
+            },
         dragHandle = dragHandle,
         properties = properties,
         content = content,
