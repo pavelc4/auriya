@@ -41,6 +41,7 @@ fn write_intent(
     parcel: &mut rsbinder::Parcel,
     action: &str,
     extras: &[(&str, &str)],
+    target_package: &str,
 ) -> rsbinder::Result<()> {
     // 1. action: String8
     write_string8(parcel, Some(action))?;
@@ -54,8 +55,8 @@ fn write_intent(
     parcel.write_i32(0x01000020)?;
     // 6. extendedFlags: int (0) - Android 14+
     parcel.write_i32(0)?;
-    // 7. package: String8 ("dev.auriya.app")
-    write_string8(parcel, Some("dev.auriya.app"))?;
+    // 7. package: String8
+    write_string8(parcel, Some(target_package))?;
     // 8. component: ComponentName (null = -1)
     write_string8(parcel, None)?;
     // 9. sourceBounds: Rect (null = 0)
@@ -69,13 +70,11 @@ fn write_intent(
     // 13. contentUserHint: -2 (UserHandle.USER_CURRENT)
     parcel.write_i32(-2)?;
 
-    // 14. extras: Bundle
+    // 14. extras: Bundle (Android BaseBundle wire format: payload_size, BUNDLE_MAGIC, payload, mHasIntent)
     if extras.is_empty() {
         parcel.write_i32(-1)?; // null Bundle
     } else {
         let mut bundle_parcel = rsbinder::Parcel::new();
-        // BUNDLE_MAGIC = 0x4C444E42 ("BNDL")
-        bundle_parcel.write_i32(0x4C444E42)?;
         bundle_parcel.write_i32(extras.len() as i32)?;
         for (k, v) in extras {
             // key: String16
@@ -88,6 +87,8 @@ fn write_intent(
 
         let bundle_size = bundle_parcel.data_size() as i32;
         parcel.write_i32(bundle_size)?;
+        // BUNDLE_MAGIC = 0x4C444E42 ("BNDL") sits outside bundle_size
+        parcel.write_i32(0x4C444E42)?;
 
         bundle_parcel.set_data_position(0);
         let num_words = (bundle_size as usize).div_ceil(4);
@@ -95,6 +96,8 @@ fn write_intent(
             let word = bundle_parcel.read_u32().unwrap_or(0);
             parcel.write_u32(word)?;
         }
+        // BaseBundle.mHasIntent (boolean written as i32 at end of BaseBundle)
+        parcel.write_i32(0)?;
     }
 
     // 15. originalIntent: Intent (null = 0)
@@ -102,6 +105,60 @@ fn write_intent(
     // 16. creatorTokenInfo: CreatorTokenInfo (null = 0)
     parcel.write_i32(0)?;
     Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn dispatch_to_package(
+    proxy: &rsbinder::ProxyHandle,
+    action: &str,
+    extras: &[(&str, &str)],
+    target_package: &str,
+) -> Result<()> {
+    // TRANSACTION_broadcastIntentWithFeature = 26
+    let mut data = proxy.prepare_transact(true)?;
+    data.write(&Option::<rsbinder::SIBinder>::None)?; // caller = null
+    data.write(&Option::<String>::None)?; // callingFeatureId = null
+
+    // intent: TypedObject<Intent>
+    data.write_i32(1)?; // non-null indicator for readTypedObject(Intent.CREATOR)
+    write_intent(&mut data, action, extras, target_package)?; // intent
+
+    data.write(&Option::<String>::None)?; // resolvedType = null
+    data.write(&Option::<rsbinder::SIBinder>::None)?; // resultTo = null
+    data.write_i32(0)?; // resultCode = 0
+    data.write(&Option::<String>::None)?; // resultData = null
+    data.write_i32(0)?; // resultExtras = null TypedObject
+    data.write_i32(-1)?; // requiredPermissions = null Array
+    data.write_i32(-1)?; // excludedPermissions = null Array
+    data.write_i32(-1)?; // excludedPackages = null Array
+    data.write_i32(-1)?; // appOp = OP_NONE (-1)
+    data.write_i32(0)?; // options = null TypedObject
+    data.write_bool(false)?; // serialized = false
+    data.write_bool(false)?; // sticky = false
+    data.write_i32(-1)?; // userId = USER_ALL (-1)
+
+    let reply_opt = proxy.submit_transact(TRANSACTION_BROADCAST_INTENT_WITH_FEATURE, &data, 0)?;
+    if let Some(mut rep) = reply_opt {
+        let ex = rep.read_i32()?;
+        if ex != 0 {
+            let err_msg: String = rep.read().unwrap_or_default();
+            anyhow::bail!(
+                "broadcastIntentWithFeature returned exception {}: {}",
+                ex,
+                err_msg
+            );
+        }
+        let res = rep.read_i32().unwrap_or(0);
+        tracing::info!(
+            target: "auriya::binder",
+            "Broadcast intent '{}' -> '{}' dispatched via Native Binder (code: {})",
+            action,
+            target_package,
+            res
+        );
+        return Ok(());
+    }
+    anyhow::bail!("broadcastIntentWithFeature received no reply")
 }
 
 /// Send an explicit or broadcast Intent directly to Android `ActivityManagerService` via Native Binder.
@@ -120,46 +177,11 @@ pub fn broadcast_intent(action: &str, extras: &[(&str, &str)]) -> Result<()> {
             None => anyhow::bail!("activity service is not a proxy"),
         };
 
-        // TRANSACTION_broadcastIntentWithFeature = 26
-        let mut data = proxy.prepare_transact(true)?;
-        data.write(&Option::<rsbinder::SIBinder>::None)?; // caller = null
-        data.write(&Option::<String>::None)?; // callingFeatureId = null
-
-        // intent: TypedObject<Intent>
-        data.write_i32(1)?; // non-null indicator for readTypedObject(Intent.CREATOR)
-        write_intent(&mut data, action, extras)?; // intent
-
-        data.write(&Option::<String>::None)?; // resolvedType = null
-        data.write(&Option::<rsbinder::SIBinder>::None)?; // resultTo = null
-        data.write_i32(0)?; // resultCode = 0
-        data.write(&Option::<String>::None)?; // resultData = null
-        data.write_i32(0)?; // resultExtras = null TypedObject
-        data.write_i32(-1)?; // requiredPermissions = null Array
-        data.write_i32(-1)?; // excludedPermissions = null Array
-        data.write_i32(-1)?; // excludedPackages = null Array
-        data.write_i32(-1)?; // appOp = OP_NONE (-1)
-        data.write_i32(0)?; // options = null TypedObject
-        data.write_bool(false)?; // serialized = false
-        data.write_bool(false)?; // sticky = false
-        data.write_i32(-1)?; // userId = USER_ALL (-1)
-
-        let reply_opt =
-            proxy.submit_transact(TRANSACTION_BROADCAST_INTENT_WITH_FEATURE, &data, 0)?;
-        if let Some(mut rep) = reply_opt {
-            let ex = rep.read_i32()?;
-            if ex != 0 {
-                let err_msg: String = rep.read().unwrap_or_default();
-                anyhow::bail!(
-                    "broadcastIntentWithFeature returned exception {}: {}",
-                    ex,
-                    err_msg
-                );
-            }
-            let res = rep.read_i32().unwrap_or(0);
-            tracing::info!(target: "auriya::binder", "Broadcast intent '{}' dispatched via Native Binder (code: {})", action, res);
-            return Ok(());
+        dispatch_to_package(proxy, action, extras, "dev.auriya.app")?;
+        if std::path::Path::new("/data/data/dev.auriya.app.debug").exists() {
+            dispatch_to_package(proxy, action, extras, "dev.auriya.app.debug")?;
         }
-        anyhow::bail!("broadcastIntentWithFeature received no reply");
+        Ok(())
     }
 
     #[cfg(not(target_os = "android"))]
