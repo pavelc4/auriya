@@ -13,6 +13,8 @@ object TomlParser {
 
         var dndDefaultEnable = true
 
+        var windowAutoRotation = false
+
         var fasEnabled = true
         var fasDefaultMode = "balance"
         var fasThermalThreshold = 90.0
@@ -22,6 +24,10 @@ object TomlParser {
         var dgEnabled = true
         var dgCvThreshold = 0.22
         var dgDebounceFrames = 3
+
+        var ceilingDefault = "balance"
+        var ceilingLowLittleKhz: Long? = null
+        var ceilingLowBigKhz: Long? = null
 
         var thermalEnabled = true
         var thermalDefault: Int? = null
@@ -88,6 +94,12 @@ object TomlParser {
                     }
                 }
 
+                "window" -> {
+                    if (key == "auto_rotation") {
+                        windowAutoRotation = value.toBooleanStrictOrNull() ?: false
+                    }
+                }
+
                 "fas" -> {
                     when (key) {
                         "enabled" -> fasEnabled = value.toBooleanStrictOrNull() ?: true
@@ -103,6 +115,14 @@ object TomlParser {
                         "enabled" -> dgEnabled = value.toBooleanStrictOrNull() ?: true
                         "cv_threshold" -> dgCvThreshold = value.toDoubleOrNull() ?: 0.15
                         "debounce_frames" -> dgDebounceFrames = value.toIntOrNull() ?: 3
+                    }
+                }
+
+                "ceiling" -> {
+                    when (key) {
+                        "default" -> ceilingDefault = parseStringValue(value)
+                        "low_freq_little_khz" -> ceilingLowLittleKhz = value.toLongOrNull()
+                        "low_freq_big_khz" -> ceilingLowBigKhz = value.toLongOrNull()
                     }
                 }
 
@@ -134,8 +154,10 @@ object TomlParser {
             daemon = DaemonConfig(daemonLogLevel, daemonCheckIntervalMs, daemonDefaultMode),
             cpu = CpuConfig(cpuDefaultGovernor),
             dnd = DndConfig(dndDefaultEnable),
+            window = WindowConfig(windowAutoRotation),
             fas = FasConfig(fasEnabled, fasDefaultMode, fasThermalThreshold, fasPollIntervalMs, fasTargetFps),
             dynamicGovernor = DynamicGovernorConfig(dgEnabled, dgCvThreshold, dgDebounceFrames),
+            ceiling = CeilingConfig(ceilingDefault, ceilingLowLittleKhz, ceilingLowBigKhz),
             thermal = ThermalConfig(thermalEnabled, thermalDefault),
             walt = WaltConfig(waltEnabled, waltAutoTune),
             modes = modes,
@@ -155,6 +177,9 @@ object TomlParser {
             append("[dnd]\n")
             append("default_enable = ").append(settings.dnd.defaultEnable).append("\n\n")
 
+            append("[window]\n")
+            append("auto_rotation = ").append(settings.window.autoRotation).append("\n\n")
+
             append("[fas]\n")
             append("enabled = ").append(settings.fas.enabled).append("\n")
             append("default_mode = \"").append(settings.fas.defaultMode).append("\"\n")
@@ -166,6 +191,12 @@ object TomlParser {
             append("enabled = ").append(settings.dynamicGovernor.enabled).append("\n")
             append("cv_threshold = ").append(formatCvThreshold(settings.dynamicGovernor.cvThreshold)).append("\n")
             append("debounce_frames = ").append(settings.dynamicGovernor.debounceFrames).append("\n\n")
+
+            append("[ceiling]\n")
+            append("default = \"").append(settings.ceiling.default).append("\"\n")
+            settings.ceiling.lowFreqLittleKhz?.let { append("low_freq_little_khz = ").append(it).append("\n") }
+            settings.ceiling.lowFreqBigKhz?.let { append("low_freq_big_khz = ").append(it).append("\n") }
+            append("\n")
 
             append("[thermal]\n")
             append("enabled = ").append(settings.thermal.enabled).append("\n")
@@ -191,7 +222,6 @@ object TomlParser {
         var currentFps: Int? = null
         var currentRate: Int? = null
         var currentMode: String? = null
-        var currentCeiling: String? = null
         var currentThermal: String? = null
         var currentWifiLock = true
         var currentStatusbarLock = true

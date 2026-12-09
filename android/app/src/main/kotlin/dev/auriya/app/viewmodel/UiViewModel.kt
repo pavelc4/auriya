@@ -4,8 +4,11 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.service.quicksettings.TileService
+import android.view.Display
+import kotlin.math.roundToInt
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.auriya.app.data.AppIconCache
@@ -138,6 +141,9 @@ class UiViewModel(
     private val _availableGovernors = MutableStateFlow<List<String>>(emptyList())
     val availableGovernors: StateFlow<List<String>> = _availableGovernors.asStateFlow()
 
+    private val _supportedRefreshRates = MutableStateFlow<List<Int>>(emptyList())
+    val supportedRefreshRates: StateFlow<List<Int>> = _supportedRefreshRates.asStateFlow()
+
     private val _installedApps = MutableStateFlow<List<AppInfoItem>>(emptyList())
     val installedApps: StateFlow<List<AppInfoItem>> = _installedApps.asStateFlow()
 
@@ -199,6 +205,7 @@ class UiViewModel(
                 _hasRoot.value = root
                 if (root) {
                     loadAvailableGovernors()
+                    loadSupportedRefreshRates()
                     loadConfigurations()
                     initSystemInfoStatic()
                 }
@@ -221,6 +228,7 @@ class UiViewModel(
             if (root && !_hasRoot.value) {
                 _hasRoot.value = true
                 loadAvailableGovernors()
+                loadSupportedRefreshRates()
                 loadConfigurations()
                 initSystemInfoStatic()
             }
@@ -236,6 +244,7 @@ class UiViewModel(
             val root = RootShell.hasRoot()
             _hasRoot.value = root
             runCatching { loadAvailableGovernors() }
+            runCatching { loadSupportedRefreshRates() }
             if (root) {
                 loadConfigurationsSync()
             }
@@ -269,6 +278,9 @@ class UiViewModel(
         if (!RootShell.hasCachedRoot()) {
             initSystemInfoStatic()
             loadConfigurations()
+            viewModelScope.launch(Dispatchers.IO) {
+                loadSupportedRefreshRates()
+            }
         }
         startMonitoring()
     }
@@ -290,6 +302,28 @@ class UiViewModel(
         }
 
         _availableGovernors.value = listOf("performance", "schedutil", "powersave")
+    }
+
+    private fun loadSupportedRefreshRates() {
+        val daemonRates = StatsParser.fetchSupportedRates()
+        if (daemonRates.isNotEmpty()) {
+            _supportedRefreshRates.value = daemonRates
+            return
+        }
+
+        val dm = getApplication<Application>().getSystemService(DisplayManager::class.java)
+        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+        val androidRates =
+            display
+                ?.supportedModes
+                ?.map { it.refreshRate.roundToInt() }
+                ?.filter { it > 0 }
+                ?.distinct()
+                ?.sorted()
+                .orEmpty()
+        if (androidRates.isNotEmpty()) {
+            _supportedRefreshRates.value = androidRates
+        }
     }
 
     private fun loadConfigurationsSync() {

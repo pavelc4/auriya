@@ -161,6 +161,33 @@ object StatsParser {
         }.getOrNull()
     }
 
+    fun parseSupportedRatesJson(raw: String): List<Int> {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return emptyList()
+        return trimmed
+            .removePrefix("[")
+            .removeSuffix("]")
+            .split(',')
+            .mapNotNull { it.trim().toDoubleOrNull()?.toInt() }
+            .filter { it > 0 }
+            .distinct()
+            .sorted()
+    }
+
+    fun fetchSupportedRates(): List<Int> =
+        runCatching {
+            val sock = LocalSocket()
+            sock.connect(LocalSocketAddress(ConfigPaths.SOCKET_PATH, LocalSocketAddress.Namespace.FILESYSTEM))
+            sock.soTimeout = 1000
+            val writer = sock.outputStream.bufferedWriter()
+            val reader = sock.inputStream.bufferedReader()
+            writer.write("GET_SUPPORTED_RATES\nQUIT\n")
+            writer.flush()
+            val line = reader.lineSequence().firstOrNull { it.trimStart().startsWith("[") }
+            sock.close()
+            line?.let(::parseSupportedRatesJson).orEmpty()
+        }.getOrDefault(emptyList())
+
     fun fetchStats(): Stats? {
         runCatching {
             val sock = LocalSocket()
