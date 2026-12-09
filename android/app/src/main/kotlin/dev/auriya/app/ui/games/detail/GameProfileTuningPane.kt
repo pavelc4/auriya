@@ -5,11 +5,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,6 +24,7 @@ import dev.auriya.app.ui.components.StatusBadge
 import dev.auriya.app.ui.components.StatusTone
 import dev.auriya.app.ui.components.rememberSyncedSliderState
 import dev.auriya.app.ui.theme.AuriyaTokens
+import kotlin.math.roundToInt
 
 @Composable
 fun SectionLabel(label: String) {
@@ -268,53 +271,30 @@ fun RefreshRateRow(
             val merged = if (selectedRate != null && selectedRate > 0) base + selectedRate else base
             listOf<Int?>(null) + merged.filter { it > 0 }.distinct().sorted()
         }
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AuriyaTokens.padding.normal, vertical = AuriyaTokens.padding.small),
-        verticalArrangement = Arrangement.spacedBy(AuriyaTokens.padding.smaller),
-    ) {
-        Text(
-            text = stringResource(R.string.games_refresh_rate),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            rateOptions.forEach { rate ->
-                val selected = selectedRate == rate
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelect(rate) },
-                    label = {
-                        Text(
-                            text = if (rate == null) stringResource(R.string.games_refresh_default) else "$rate Hz",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        )
-                    },
-                    leadingIcon =
-                        if (selected) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(FilterChipDefaults.IconSize),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                )
-            }
+    val initialIndex = rateOptions.indexOf(selectedRate).coerceAtLeast(0).toFloat()
+    var sliderIndex by remember(rateOptions, selectedRate) { mutableFloatStateOf(initialIndex) }
+    val snappedIdx = sliderIndex.roundToInt().coerceIn(0, rateOptions.lastIndex)
+    val previewRate = rateOptions.getOrNull(snappedIdx)
+    val valueLabel =
+        if (previewRate == null) {
+            stringResource(R.string.games_refresh_default)
+        } else {
+            "$previewRate Hz"
         }
-    }
+
+    SliderRow(
+        title = stringResource(R.string.games_refresh_rate),
+        value = sliderIndex,
+        onChange = { sliderIndex = it },
+        onValueChangeFinished = {
+            val idx = sliderIndex.roundToInt().coerceIn(0, rateOptions.lastIndex)
+            sliderIndex = idx.toFloat()
+            onSelect(rateOptions.getOrNull(idx))
+        },
+        range = 0f..rateOptions.lastIndex.toFloat().coerceAtLeast(1f),
+        steps = (rateOptions.size - 2).coerceAtLeast(0),
+        valueLabel = valueLabel,
+    )
 }
 
 @Composable
