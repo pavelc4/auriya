@@ -555,4 +555,6 @@
     <string name="config_window_auto_rotation">自動回転ポリシー</string>
     <string name="config_window_auto_rotation_desc">ゲーム外では画面の自動回転を有効のままにします</string>
     <string name="games_refresh_default">システムデフォルト</string>
+    <string name="appearance_corner_square">角型</string>
+    <string name="appearance_corner_more_rounded">より丸く</string>
 </resources>

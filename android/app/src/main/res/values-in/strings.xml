@@ -640,4 +640,6 @@
     <string name="config_window_auto_rotation">Kebijakan Rotasi Otomatis</string>
     <string name="config_window_auto_rotation_desc">Biarkan rotasi otomatis layar aktif di luar game</string>
     <string name="games_refresh_default">Default sistem</string>
+    <string name="appearance_corner_square">Kotak</string>
+    <string name="appearance_corner_more_rounded">Lebih membulat</string>
 </resources>

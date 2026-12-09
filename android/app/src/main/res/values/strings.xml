@@ -686,5 +686,7 @@
     <string name="config_window_auto_rotation">Auto-Rotation Policy</string>
     <string name="config_window_auto_rotation_desc">Keep screen auto-rotation enabled outside games</string>
     <string name="games_refresh_default">System default</string>
+    <string name="appearance_corner_square">Square</string>
+    <string name="appearance_corner_more_rounded">More rounded</string>
 
 </resources>

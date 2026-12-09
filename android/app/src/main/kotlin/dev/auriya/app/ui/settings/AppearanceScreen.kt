@@ -1,16 +1,16 @@
 package dev.auriya.app.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
@@ -23,6 +23,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -38,8 +46,11 @@ import dev.auriya.app.ui.components.SettingsSubsection
 import dev.auriya.app.ui.components.SwitchSettingItem
 import dev.auriya.app.ui.components.animatedItemShapeFor
 import dev.auriya.app.ui.components.itemShapeFor
+import dev.auriya.app.ui.components.monetCardColor
 import dev.auriya.app.ui.components.rememberSyncedSliderState
 import dev.auriya.app.ui.theme.GoogleSansRounded
+import kotlin.math.PI
+import kotlin.math.sin
 import dev.auriya.app.util.LocaleHelper
 import dev.auriya.app.viewmodel.ThemeViewModel
 
@@ -310,22 +321,27 @@ private fun AdjustCornerRadiusScreen(
     onCornerRadiusChange: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var previewTabIndex by remember { mutableIntStateOf(0) }
+    val backdropColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val sheetColor = MaterialTheme.colorScheme.surfaceContainer
+    val previewCardColor = monetCardColor(tintRatio = 0.22f)
+    val sliderCardColor = monetCardColor(tintRatio = 0.14f)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
+    val inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
 
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
-                .statusBarsPadding(),
+                .background(backdropColor),
     ) {
-        // 1. Top Action Bar: Back button on left, [ ✓ Done ] pill button on right
+        // 1. Top Pinned Header matching AppearanceScreen stacking layout (auto-saves on adjust)
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                    .statusBarsPadding()
+                    .padding(start = 16.dp, end = 20.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FilledIconButton(
@@ -345,338 +361,228 @@ private fun AdjustCornerRadiusScreen(
                 )
             }
 
-            Surface(
-                onClick = onDismiss,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.height(40.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.appearance_floating_island_settings_done),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.appearance_floating_island_settings),
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.appearance_floating_island_settings_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
-        // 2. Header Text
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.appearance_floating_island_settings),
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                fontSize = 28.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.appearance_floating_island_settings_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 3. Adjuster Control Card (Positioned at top directly under header)
+        // 2. Foreground Stacked Sheet (Consistent across all screens)
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .weight(1f),
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            color = sheetColor,
         ) {
             Column(
                 modifier =
                     Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 16.dp, bottom = 24.dp)
+                        .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                // Card 1: Cover Rounding Interactive Preview Card
+                val topCardShape = itemShapeFor(0, 2)
+                Surface(
+                    shape = topCardShape,
+                    color = previewCardColor,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(topCardShape),
                 ) {
-                    Text(
-                        text = stringResource(R.string.appearance_floating_island_settings_test),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-
-                    Surface(
-                        onClick = { onCornerRadiusChange(24) },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.height(32.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.appearance_floating_island_settings_reset),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.RoundedCorner,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
-                    )
-
-                    val cornerSliderState =
-                        rememberSyncedSliderState(
-                            value = cornerRadius.toFloat(),
-                            valueRange = 0f..50f,
-                        )
-                    Slider(
-                        state = cornerSliderState,
-                        onValueChange = { newValue ->
-                            cornerSliderState.value = newValue
-                            onCornerRadiusChange(newValue.toInt())
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-
-                    Text(
-                        text = "$cornerRadius dp",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.width(48.dp),
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // 4. Low-Fidelity Phone Mockup Canvas (Matching wireframe reference)
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.92f),
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    // Inner Screen Wireframe Content
-                    Column(
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .padding(top = 22.dp, start = 18.dp, end = 18.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        // Low-Fi Header: [Title Pill] --------- [Info Dot]
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(width = 54.dp, height = 10.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
-                            )
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
-                            )
-                        }
-
-                        // Low-Fi Card 1 (Auriya Status Card)
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(width = 130.dp, height = 8.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
-                                    )
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(width = 75.dp, height = 6.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
-                                    )
-                                }
-                            }
-                        }
-
-                        // Low-Fi Card 2 (System Metrics Card)
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(width = 110.dp, height = 8.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
-                                    )
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(width = 60.dp, height = 6.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Low-Fi Docked Navbar Preview at bottom
-                    Surface(
-                        shape =
-                            RoundedCornerShape(
-                                topStart = cornerRadius.dp,
-                                topEnd = cornerRadius.dp,
-                                bottomStart = 26.dp,
-                                bottomEnd = 26.dp,
-                            ),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        tonalElevation = 2.dp,
+                    Row(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .height(60.dp),
+                                .height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
+                        Column(
                             modifier =
                                 Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 24.dp),
-                            horizontalArrangement = Arrangement.SpaceAround,
-                            verticalAlignment = Alignment.CenterVertically,
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .padding(start = 20.dp, top = 16.dp, bottom = 18.dp, end = 8.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            // Active Tab Capsule Pill
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                                modifier = Modifier.size(width = 44.dp, height = 24.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(width = 16.dp, height = 4.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primary),
+                                Text(
+                                    text = stringResource(R.string.appearance_floating_island_settings_test),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = GoogleSansRounded,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                IconButton(
+                                    onClick = { onCornerRadiusChange(24) },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = stringResource(R.string.appearance_floating_island_settings_reset),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
 
-                            // Inactive Tab 2 Dot
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
-                            )
+                            Spacer(modifier = Modifier.height(24.dp))
 
-                            // Inactive Tab 3 Dot
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+                            Text(
+                                text = "$cornerRadius dp",
+                                style = MaterialTheme.typography.displaySmall,
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.Black,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
+                        // Right: Rounded Corner Specimen + Live Draw-Phase Arc Guide
+                        val arcPath = remember { Path() }
+                        val currentCornerRadius by rememberUpdatedState(cornerRadius)
+                        Box(
+                            modifier =
+                                Modifier
+                                    .weight(1.05f)
+                                    .height(176.dp)
+                                    .drawWithCache {
+                                        val leftPad = 24.dp.toPx()
+                                        val bottomPad = 28.dp.toPx()
+                                        val gap = 10.dp.toPx()
+                                        val strokePx = 3.2.dp.toPx()
+                                        val blockLeft = leftPad
+                                        val blockBottom = size.height - bottomPad
+                                        val maxR = minOf(size.width - blockLeft, blockBottom) * 0.8f
+                                        val legX = 28.dp.toPx()
+                                        val legY = 28.dp.toPx()
+
+                                        onDrawBehind {
+                                            val r = currentCornerRadius.dp.toPx().coerceIn(0f, maxR)
+                                            arcPath.rewind()
+                                            if (r < 0.5f) {
+                                                arcPath.moveTo(blockLeft - gap, (blockBottom - legY).coerceAtLeast(16.dp.toPx()))
+                                                arcPath.lineTo(blockLeft - gap, blockBottom + gap)
+                                                arcPath.lineTo((blockLeft + legX).coerceAtMost(size.width - 12.dp.toPx()), blockBottom + gap)
+                                            } else {
+                                                val cx = blockLeft + r
+                                                val cy = blockBottom - r
+                                                val outerR = r + gap
+                                                arcPath.moveTo(blockLeft - gap, (cy - legY).coerceAtLeast(14.dp.toPx()))
+                                                arcPath.lineTo(blockLeft - gap, cy)
+                                                arcPath.arcTo(
+                                                    rect = Rect(cx - outerR, cy - outerR, cx + outerR, cy + outerR),
+                                                    startAngleDegrees = 180f,
+                                                    sweepAngleDegrees = -90f,
+                                                    forceMoveTo = false,
+                                                )
+                                                arcPath.lineTo((cx + legX).coerceAtMost(size.width - 12.dp.toPx()), blockBottom + gap)
+                                            }
+                                            drawPath(
+                                                path = arcPath,
+                                                color = primaryColor,
+                                                style =
+                                                    Stroke(
+                                                        width = strokePx,
+                                                        cap = StrokeCap.Round,
+                                                        join = StrokeJoin.Round,
+                                                    ),
+                                            )
+                                        }
+                                    }.padding(start = 24.dp, bottom = 28.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(bottomStart = cornerRadius.dp),
+                                color = primaryContainerColor,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .padding(16.dp),
+                                    contentAlignment = Alignment.BottomStart,
+                                ) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .size(width = 36.dp, height = 8.dp)
+                                                .clip(CircleShape)
+                                                .background(primaryColor.copy(alpha = 0.45f)),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Card 2: Wavy Slider Customize Card
+                Surface(
+                    shape = itemShapeFor(1, 2),
+                    color = sliderCardColor,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val cornerSliderState =
+                            rememberSyncedSliderState(
+                                value = cornerRadius.toFloat(),
+                                valueRange = 0f..50f,
+                            )
+                        Slider(
+                            state = cornerSliderState,
+                            onValueChange = { newValue ->
+                                cornerSliderState.value = newValue
+                                onCornerRadiusChange(newValue.toInt())
+                            },
+                            track = { state ->
+                                WavySliderTrack(
+                                    sliderState = state,
+                                    activeColor = primaryColor,
+                                    inactiveColor = inactiveTrackColor,
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.appearance_corner_square),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = stringResource(R.string.appearance_corner_more_rounded),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -684,4 +590,70 @@ private fun AdjustCornerRadiusScreen(
             }
         }
     }
+}
+
+@Composable
+private fun WavySliderTrack(
+    sliderState: SliderState,
+    activeColor: Color,
+    inactiveColor: Color,
+) {
+    val fraction = sliderState.coercedValueAsFraction.coerceIn(0f, 1f)
+    val currentFraction by rememberUpdatedState(fraction)
+    val wavePath = remember { Path() }
+
+    Spacer(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(16.dp)
+                .drawWithCache {
+                    val centerY = size.height / 2f
+                    val totalWidth = size.width
+                    val strokePx = 4.dp.toPx()
+                    val thumbGapPx = 7.dp.toPx()
+                    val waveLengthPx = 44.dp.toPx()
+                    val amplitudePx = 2.0.dp.toPx()
+                    val twoPiOverWave = (2.0 * PI) / waveLengthPx
+                    val waveStroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+                    onDrawBehind {
+                        val thumbX = totalWidth * currentFraction
+                        val inactiveStart = (thumbX + thumbGapPx).coerceAtMost(totalWidth)
+                        if (inactiveStart < totalWidth - 1f) {
+                            drawLine(
+                                color = inactiveColor,
+                                start = Offset(inactiveStart, centerY),
+                                end = Offset(totalWidth, centerY),
+                                strokeWidth = strokePx,
+                                cap = StrokeCap.Round,
+                            )
+                            drawCircle(
+                                color = activeColor,
+                                radius = 2.dp.toPx(),
+                                center = Offset(totalWidth - 2.dp.toPx(), centerY),
+                            )
+                        }
+
+                        val activeEnd = (thumbX - thumbGapPx).coerceAtLeast(0f)
+                        if (activeEnd > 1f) {
+                            wavePath.rewind()
+                            wavePath.moveTo(0f, centerY)
+                            var x = 0f
+                            while (x < activeEnd) {
+                                val fade = minOf(1f, x / 10f, (activeEnd - x) / 10f).coerceAtLeast(0f)
+                                val y = centerY + sin(x * twoPiOverWave).toFloat() * amplitudePx * fade
+                                wavePath.lineTo(x, y)
+                                x += 2f
+                            }
+                            wavePath.lineTo(activeEnd, centerY)
+                            drawPath(
+                                path = wavePath,
+                                color = activeColor,
+                                style = waveStroke,
+                            )
+                        }
+                    }
+                },
+    )
 }

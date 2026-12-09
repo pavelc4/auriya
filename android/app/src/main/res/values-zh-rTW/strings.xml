@@ -555,4 +555,6 @@
     <string name="config_window_auto_rotation">自動旋轉策略</string>
     <string name="config_window_auto_rotation_desc">在遊戲外維持螢幕自動旋轉開啟</string>
     <string name="games_refresh_default">系統預設</string>
+    <string name="appearance_corner_square">直角</string>
+    <string name="appearance_corner_more_rounded">更圓潤</string>
 </resources>
