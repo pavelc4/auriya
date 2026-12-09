@@ -2,6 +2,7 @@ package dev.auriya.app.ui.home
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.AuriyaPullToRefreshIndicator
+import dev.auriya.app.ui.components.LocalAuriyaHaptics
 import dev.auriya.app.ui.components.ProfilePickerBottomSheet
 import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.components.rememberRevealSeenState
@@ -49,6 +51,7 @@ fun HomeScreen(
     val gameList by viewModel.gameList.collectAsStateWithLifecycle()
     val isDaemonRunning = systemInfo.pid != null && systemInfo.pid != "null"
     val uriHandler = LocalUriHandler.current
+    val haptics = LocalAuriyaHaptics.current
     var showProfileSheet by remember { mutableStateOf(false) }
     val profileSheetState = rememberExpandedSheetState()
 
@@ -103,8 +106,18 @@ fun HomeScreen(
                     ),
             )
 
+            var gearSpinCount by remember { mutableIntStateOf(0) }
+            val gearRotation by animateFloatAsState(
+                targetValue = gearSpinCount * 45f,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+                label = "settings-gear-nudge",
+            )
             FilledIconButton(
-                onClick = onNavigateToSettings,
+                onClick = {
+                    gearSpinCount += 1
+                    haptics.click()
+                    onNavigateToSettings()
+                },
                 shape = CircleShape,
                 colors =
                     IconButtonDefaults.filledIconButtonColors(
@@ -116,7 +129,10 @@ fun HomeScreen(
                 Icon(
                     imageVector = Icons.Outlined.Settings,
                     contentDescription = "Settings",
-                    modifier = Modifier.size(22.dp),
+                    modifier =
+                        Modifier
+                            .size(22.dp)
+                            .graphicsLayer { rotationZ = gearRotation },
                 )
             }
         }
@@ -134,9 +150,11 @@ fun HomeScreen(
                 isRefreshing = isRefreshing,
                 onRefresh = {
                     isRefreshing = true
+                    haptics.segment()
                     viewModel.refresh {
                         refreshEpoch += 1
                         isRefreshing = false
+                        haptics.confirm()
                     }
                 },
                 state = refreshState,

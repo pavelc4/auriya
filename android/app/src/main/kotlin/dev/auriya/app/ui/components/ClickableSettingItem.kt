@@ -29,6 +29,7 @@ fun ClickableSettingItem(
     iconContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     iconTint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
 ) {
+    val haptics = LocalAuriyaHaptics.current
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = shape,
@@ -36,8 +37,10 @@ fun ClickableSettingItem(
             modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .bouncyClickable(enabled = enabled, onClick = onClick)
-                .graphicsLayer { alpha = if (enabled) 1f else 0.5f },
+                .bouncyClickable(enabled = enabled, scaleDown = 0.985f) {
+                    haptics.click()
+                    onClick()
+                }.graphicsLayer { alpha = if (enabled) 1f else 0.5f },
     ) {
         Row(
             modifier =

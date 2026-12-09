@@ -27,13 +27,12 @@ import androidx.compose.ui.unit.sp
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.AuriyaDragHandle
 import dev.auriya.app.ui.components.AuriyaModalBottomSheet
+import dev.auriya.app.ui.components.LocalCardCornerDp
 import dev.auriya.app.ui.components.StatusBadge
 import dev.auriya.app.ui.components.monetCardColor
 import dev.auriya.app.ui.components.monetTonalButtonColors
 import dev.auriya.app.ui.theme.ExpTitleTypography
 import dev.auriya.app.viewmodel.SystemInfo
-
-private val HeroCardShape = RoundedCornerShape(24.dp)
 
 @Composable
 fun HomeHeroCard(
@@ -56,11 +55,12 @@ fun HomeHeroCard(
     val badgeBg = if (isDaemonRunning) onCardBg.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primaryContainer
     val badgeFg = if (isDaemonRunning) onCardBg else MaterialTheme.colorScheme.onPrimaryContainer
 
+    val cardShape = RoundedCornerShape(LocalCardCornerDp.current)
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(HeroCardShape)
+                .clip(cardShape)
                 .drawBehind { drawRect(cardBgState.value) },
     ) {
         Column(
