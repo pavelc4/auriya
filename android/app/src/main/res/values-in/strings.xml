@@ -670,14 +670,6 @@
     <string name="appearance_haptic_crisp">Tegas</string>
     <string name="appearance_preview_reset">Reset</string>
     <string name="appearance_preview_sample">Pratinjau</string>
-    <string name="config_runtime_overview">RUNTIME AKTIF</string>
-    <string name="config_snapshot_title">Status Daemon Saat Ini</string>
-    <string name="config_snapshot_governor">Governor</string>
-    <string name="config_snapshot_ceiling">Batas CPU</string>
-    <string name="config_snapshot_walt">WALT</string>
-    <string name="config_snapshot_poll">Polling</string>
-    <string name="config_snapshot_engine">Engine</string>
-    <string name="config_snapshot_rotation">Rotasi Layar</string>
     <string name="record_sec_live_sensors">SENSOR LANGSUNG</string>
     <string name="record_sec_recent_sessions">SESI TERBARU</string>
     <string name="record_sensor_cpu">Suhu CPU</string>

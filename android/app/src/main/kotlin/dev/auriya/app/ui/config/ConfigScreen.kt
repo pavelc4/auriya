@@ -20,25 +20,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.auriya.app.R
 import dev.auriya.app.ui.components.LocalAuriyaHaptics
-import dev.auriya.app.ui.components.LocalCardCornerDp
 import dev.auriya.app.ui.components.SettingsMenuItem
-import dev.auriya.app.ui.components.SettingsSubsection
-import dev.auriya.app.ui.components.StatusBadge
-import dev.auriya.app.ui.components.bouncyClickable
 import dev.auriya.app.ui.components.expressiveItemShapeFor
-import dev.auriya.app.ui.components.monetCardColor
-import dev.auriya.app.ui.components.rememberRevealSeenState
-import dev.auriya.app.ui.components.revealOnAppear
 import dev.auriya.app.ui.config.panes.*
 import dev.auriya.app.ui.config.popups.*
 import dev.auriya.app.ui.theme.ExpTitleTypography
@@ -273,8 +262,6 @@ fun ConfigScreen(viewModel: UiViewModel) {
         ) {
             val motionScheme = MaterialTheme.motionScheme
             val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val revealState = rememberRevealSeenState()
-            val cardCorner = LocalCardCornerDp.current
             AnimatedContent(
                 targetState = activeSubScreen,
                 transitionSpec = {
@@ -360,131 +347,6 @@ fun ConfigScreen(viewModel: UiViewModel) {
                                         onClick = { activeSubScreen = ConfigSubScreen.FLOATING_OVERLAY },
                                         shape = expressiveItemShapeFor(2, total),
                                     )
-                                }
-                            }
-
-                            item(key = "config_runtime_snapshot", contentType = "runtime_snapshot") {
-                                val displayMode =
-                                    if (defaultMode.equals("fast", ignoreCase = true) || defaultMode.equals("fas", ignoreCase = true)) {
-                                        "FAS"
-                                    } else {
-                                        defaultMode.replaceFirstChar { it.uppercase() }
-                                    }
-                                val waltText =
-                                    when {
-                                        !waltEnabled -> stringResource(R.string.common_disabled)
-                                        waltAutoTune -> "Auto"
-                                        else -> "Manual"
-                                    }
-                                val engineText =
-                                    if (fasEnabled) "${fasTargetFps.roundToInt()} FPS" else stringResource(R.string.common_disabled)
-                                val rotationText =
-                                    if (windowAutoRotation) stringResource(R.string.common_active) else stringResource(R.string.common_disabled)
-
-                                Box(modifier = Modifier.revealOnAppear("config_snapshot", revealState)) {
-                                    SettingsSubsection(title = stringResource(R.string.config_runtime_overview)) {
-                                        Surface(
-                                            shape = RoundedCornerShape(cardCorner),
-                                            color = monetCardColor(tintRatio = 0.14f),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.config_snapshot_title),
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        fontFamily = GoogleSansRounded,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                    )
-                                                    StatusBadge(
-                                                        label = displayMode,
-                                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    )
-                                                }
-
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    RuntimeSnapshotPill(
-                                                        label = stringResource(R.string.config_snapshot_governor),
-                                                        value = defaultGov,
-                                                        onClick = {
-                                                            haptics.click()
-                                                            activeSubScreen = ConfigSubScreen.SYSTEM_SERVICES
-                                                        },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    RuntimeSnapshotPill(
-                                                        label = stringResource(R.string.config_snapshot_ceiling),
-                                                        value = ceilingDefault.replaceFirstChar { it.uppercase() },
-                                                        onClick = {
-                                                            haptics.click()
-                                                            activeSubScreen = ConfigSubScreen.SYSTEM_SERVICES
-                                                        },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                }
-
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    RuntimeSnapshotPill(
-                                                        label = stringResource(R.string.config_snapshot_engine),
-                                                        value = engineText,
-                                                        onClick = {
-                                                            haptics.click()
-                                                            activeSubScreen = ConfigSubScreen.PERFORMANCE_ENGINE
-                                                        },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    RuntimeSnapshotPill(
-                                                        label = stringResource(R.string.config_snapshot_walt),
-                                                        value = waltText,
-                                                        onClick = {
-                                                            haptics.click()
-                                                            activeSubScreen = ConfigSubScreen.PERFORMANCE_ENGINE
-                                                        },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                }
-
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    RuntimeSnapshotPill(
-                                                        label = stringResource(R.string.config_snapshot_poll),
-                                                        value = "${checkIntervalMs.roundToInt()} ms",
-                                                        onClick = {
-                                                            haptics.click()
-                                                            activeSubScreen = ConfigSubScreen.SYSTEM_SERVICES
-                                                        },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    RuntimeSnapshotPill(
-                                                        label = stringResource(R.string.config_snapshot_rotation),
-                                                        value = rotationText,
-                                                        onClick = {
-                                                            haptics.click()
-                                                            activeSubScreen = ConfigSubScreen.SYSTEM_SERVICES
-                                                        },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -747,45 +609,5 @@ fun ConfigScreen(viewModel: UiViewModel) {
             },
             onDismiss = { showConfigActionsPopup = false },
         )
-    }
-}
-
-@Composable
-private fun RuntimeSnapshotPill(
-    label: String,
-    value: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val pillShape = RoundedCornerShape(18.dp)
-    Surface(
-        shape = pillShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier =
-            modifier
-                .clip(pillShape)
-                .bouncyClickable(scaleDown = 0.97f, onClick = onClick),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }

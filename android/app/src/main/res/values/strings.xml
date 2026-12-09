@@ -716,14 +716,6 @@
     <string name="appearance_haptic_crisp">Crisp</string>
     <string name="appearance_preview_reset">Reset</string>
     <string name="appearance_preview_sample">Preview</string>
-    <string name="config_runtime_overview">ACTIVE RUNTIME</string>
-    <string name="config_snapshot_title">Current Daemon State</string>
-    <string name="config_snapshot_governor">Governor</string>
-    <string name="config_snapshot_ceiling">Ceiling</string>
-    <string name="config_snapshot_walt">WALT</string>
-    <string name="config_snapshot_poll">Poll</string>
-    <string name="config_snapshot_engine">Engine</string>
-    <string name="config_snapshot_rotation">Auto-Rotation</string>
     <string name="record_sec_live_sensors">LIVE SENSORS</string>
     <string name="record_sec_recent_sessions">RECENT RUNS</string>
     <string name="record_sensor_cpu">CPU Temp</string>
