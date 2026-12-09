@@ -30,6 +30,8 @@ import dev.auriya.app.R
 import dev.auriya.app.ui.components.AuriyaPullToRefreshIndicator
 import dev.auriya.app.ui.components.ProfilePickerBottomSheet
 import dev.auriya.app.ui.components.rememberExpandedSheetState
+import dev.auriya.app.ui.components.rememberRevealSeenState
+import dev.auriya.app.ui.components.revealOnAppear
 import dev.auriya.app.ui.home.components.*
 import dev.auriya.app.ui.theme.ExpTitleTypography
 import dev.auriya.app.viewmodel.UiViewModel
@@ -207,6 +209,7 @@ fun HomeScreen(
                         scaleY = s
                         alpha = widgetRefreshAlpha.value
                     }
+                val revealState = rememberRevealSeenState()
 
                 LazyColumn(
                     modifier =
@@ -224,7 +227,7 @@ fun HomeScreen(
                             isDaemonRunning = isDaemonRunning,
                             systemInfo = systemInfo,
                             onInfoClick = { showInfoSheet = true },
-                            modifier = widgetRefreshModifier,
+                            modifier = Modifier.revealOnAppear("hero", revealState).then(widgetRefreshModifier),
                         )
                     }
                     item(key = "home_mini_metrics", contentType = "metrics_row") {
@@ -233,17 +236,19 @@ fun HomeScreen(
                             gameCount = gameList.games.size,
                             onGamesClick = onNavigateToGames,
                             onProfileClick = { showProfileSheet = true },
-                            modifier = widgetRefreshModifier,
+                            modifier = Modifier.revealOnAppear("mini_metrics", revealState).then(widgetRefreshModifier),
                         )
                     }
                     item(key = "home_system_metrics", contentType = "metrics_list") {
                         SystemMetricsList(
                             systemInfo = systemInfo,
-                            modifier = widgetRefreshModifier,
+                            modifier = Modifier.revealOnAppear("system_metrics", revealState).then(widgetRefreshModifier),
                         )
                     }
                     item(key = "home_resources", contentType = "resources_group") {
-                        Column(modifier = widgetRefreshModifier) {
+                        Column(
+                            modifier = Modifier.revealOnAppear("resources", revealState).then(widgetRefreshModifier),
+                        ) {
                             HomeSectionHeader(title = stringResource(R.string.home_resources_section))
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
