@@ -29,7 +29,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.AuriyaPullToRefreshIndicator
 import dev.auriya.app.ui.components.ProfilePickerBottomSheet
-import dev.auriya.app.ui.components.itemShapeFor
 import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.home.components.*
 import dev.auriya.app.ui.theme.ExpTitleTypography
@@ -248,7 +247,7 @@ fun HomeScreen(
                             HomeSectionHeader(title = stringResource(R.string.home_resources_section))
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 HomeLinkRow(
                                     iconVector = Icons.AutoMirrored.Outlined.MenuBook,
@@ -256,7 +255,7 @@ fun HomeScreen(
                                     subtitle = stringResource(R.string.home_doc_desc),
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                     onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    shape = itemShapeFor(0, 3),
+                                    shape = RoundedCornerShape(24.dp),
                                     onClick = {
                                         uriHandler.openUri("https://auriya.pages.dev")
                                     },
@@ -267,7 +266,7 @@ fun HomeScreen(
                                     subtitle = stringResource(R.string.home_github_star_desc),
                                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                     onContainerColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    shape = itemShapeFor(1, 3),
+                                    shape = RoundedCornerShape(24.dp),
                                     onClick = {
                                         uriHandler.openUri("https://github.com/Pavelc4/Auriya")
                                     },
@@ -278,7 +277,7 @@ fun HomeScreen(
                                     subtitle = stringResource(R.string.home_telegram_channel_desc),
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                     onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    shape = itemShapeFor(2, 3),
+                                    shape = RoundedCornerShape(24.dp),
                                     onClick = {
                                         uriHandler.openUri("https://t.me/pvlcply")
                                     },

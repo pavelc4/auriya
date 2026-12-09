@@ -43,7 +43,12 @@ fun SystemMetricsList(
         }
     Column(modifier = modifier) {
         HomeSectionHeader(title = stringResource(R.string.home_system_metrics))
-        ExpressiveList(count = rows.size) { i ->
+        ExpressiveList(
+            count = rows.size,
+            cornerLarge = 28.dp,
+            gap = 3.dp,
+            containerColor = monetCardColor(tintRatio = 0.18f),
+        ) { i ->
             MetricRowItem(rows[i])
         }
     }
@@ -117,6 +122,39 @@ fun MetricRowItem(
 }
 
 @Composable
+private fun HomeLinkIcon(
+    iconPainter: Painter?,
+    iconVector: ImageVector?,
+    containerColor: Color,
+    onContainerColor: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        modifier = Modifier.size(36.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            when {
+                iconPainter != null ->
+                    Icon(
+                        painter = iconPainter,
+                        contentDescription = null,
+                        tint = onContainerColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                iconVector != null ->
+                    Icon(
+                        imageVector = iconVector,
+                        contentDescription = null,
+                        tint = onContainerColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+            }
+        }
+    }
+}
+
+@Composable
 fun HomeLinkRow(
     title: String,
     subtitle: String,
@@ -141,41 +179,23 @@ fun HomeLinkRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = containerColor,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    when {
-                        iconPainter != null ->
-                            Icon(
-                                painter = iconPainter,
-                                contentDescription = null,
-                                tint = onContainerColor,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        iconVector != null ->
-                            Icon(
-                                imageVector = iconVector,
-                                contentDescription = null,
-                                tint = onContainerColor,
-                                modifier = Modifier.size(22.dp),
-                            )
-                    }
-                }
-            }
+            HomeLinkIcon(
+                iconPainter = iconPainter,
+                iconVector = iconVector,
+                containerColor = containerColor,
+                onContainerColor = onContainerColor,
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
