@@ -398,7 +398,6 @@ fun SettingsScreen(
                                         onClick = { activeSubScreen = SettingsSubScreen.DEVELOPER_OPTIONS },
                                         icon = Icons.Filled.Code,
                                         shape = itemShapeFor(0, 1),
-                                        showChevron = true,
                                     )
                                 }
                             }

@@ -296,7 +296,6 @@ fun AppearanceScreen(
                             iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                             shape = itemShapeFor(0, 1),
-                            showChevron = true,
                         )
                     }
                 }

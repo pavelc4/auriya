@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -418,7 +417,6 @@ fun SettingRow(
     title: String,
     subtitle: String,
     onClick: (() -> Unit)? = null,
-    showChevron: Boolean = true,
     control: @Composable (() -> Unit)? = null,
 ) {
     Surface(
@@ -468,19 +466,9 @@ fun SettingRow(
                 )
             }
 
-            when {
-                control != null -> {
-                    Spacer(modifier = Modifier.width(AuriyaTokens.padding.small))
-                    control()
-                }
-                onClick != null && showChevron -> {
-                    Spacer(modifier = Modifier.width(AuriyaTokens.padding.small))
-                    Icon(
-                        imageVector = Icons.Filled.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    )
-                }
+            if (control != null) {
+                Spacer(modifier = Modifier.width(AuriyaTokens.padding.small))
+                control()
             }
         }
     }

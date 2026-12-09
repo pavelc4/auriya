@@ -384,7 +384,6 @@ fun FloatingOverlayContent(modifier: Modifier = Modifier) {
                     icon = Icons.Rounded.Memory,
                     shape = itemShapeFor(2, totalLayoutItems),
                     onClick = { showCpuStyleSheet = true },
-                    showChevron = true,
                 )
             }
         }
