@@ -46,7 +46,6 @@ private enum class ConfigSubScreen {
     FLOATING_OVERLAY,
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConfigScreen(viewModel: UiViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -98,6 +97,11 @@ fun ConfigScreen(viewModel: UiViewModel) {
     var dgCvThreshold by remember(settings) { mutableFloatStateOf(settings.dynamicGovernor.cvThreshold.toFloat()) }
     var dgDebounceFrames by remember(settings) { mutableFloatStateOf(settings.dynamicGovernor.debounceFrames.toFloat()) }
 
+    var waltEnabled by remember(settings) { mutableStateOf(settings.walt.enabled) }
+    var waltAutoTune by remember(settings) { mutableStateOf(settings.walt.autoTune) }
+    var ceilingDefault by remember(settings) { mutableStateOf(settings.ceiling.default) }
+    var windowAutoRotation by remember(settings) { mutableStateOf(settings.window.autoRotation) }
+
     val defaultModes =
         remember {
             mapOf(
@@ -137,6 +141,7 @@ fun ConfigScreen(viewModel: UiViewModel) {
     var showPresetPopup by remember { mutableStateOf(false) }
     var showLogLevelPopup by remember { mutableStateOf(false) }
     var showTuneProfilePopup by remember { mutableStateOf(false) }
+    var showCeilingPopup by remember { mutableStateOf(false) }
     var showConfigActionsPopup by remember { mutableStateOf(false) }
 
     Column(
@@ -247,17 +252,23 @@ fun ConfigScreen(viewModel: UiViewModel) {
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
+            val motionScheme = MaterialTheme.motionScheme
+            val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             AnimatedContent(
                 targetState = activeSubScreen,
                 transitionSpec = {
+                    val spatialSpec = motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+                    val effectsSpec = motionScheme.defaultEffectsSpec<Float>()
                     if (targetState == ConfigSubScreen.NONE) {
-                        (slideInHorizontally(initialOffsetX = { -it / 3 }) + fadeIn()).togetherWith(
-                            slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-                        )
+                        (slideInHorizontally(animationSpec = spatialSpec, initialOffsetX = { -it / 3 }) + fadeIn(effectsSpec))
+                            .togetherWith(
+                                slideOutHorizontally(animationSpec = spatialSpec, targetOffsetX = { it }) + fadeOut(effectsSpec),
+                            )
                     } else {
-                        (slideInHorizontally(initialOffsetX = { it }) + fadeIn()).togetherWith(
-                            slideOutHorizontally(targetOffsetX = { -it / 3 }) + fadeOut(),
-                        )
+                        (slideInHorizontally(animationSpec = spatialSpec, initialOffsetX = { it }) + fadeIn(effectsSpec))
+                            .togetherWith(
+                                slideOutHorizontally(animationSpec = spatialSpec, targetOffsetX = { -it / 3 }) + fadeOut(effectsSpec),
+                            )
                     }
                 },
                 label = "ConfigScreenNavigation",
@@ -268,11 +279,11 @@ fun ConfigScreen(viewModel: UiViewModel) {
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp),
+                    contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp + navBottomPadding),
                 ) {
                     when (subScreen) {
                         ConfigSubScreen.NONE -> {
-                            item {
+                            item(key = "config_menu", contentType = "menu_group") {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -286,7 +297,13 @@ fun ConfigScreen(viewModel: UiViewModel) {
                                                 .stringResource(dev.auriya.app.R.string.config_performance_engine),
                                         subtitle =
                                             if (fasEnabled) {
-                                                "${androidx.compose.ui.res.stringResource(dev.auriya.app.R.string.common_active)} · Target ${fasTargetFps.roundToInt()} FPS · ${if (dgEnabled) "Adaptive Gov" else "Static"}"
+                                                val waltLabel =
+                                                    when {
+                                                        !waltEnabled -> "WALT Off"
+                                                        waltAutoTune -> "WALT Auto"
+                                                        else -> "WALT"
+                                                    }
+                                                "${androidx.compose.ui.res.stringResource(dev.auriya.app.R.string.common_active)} · ${fasTargetFps.roundToInt()} FPS · ${if (dgEnabled) "Adaptive" else "Static"} · $waltLabel"
                                             } else {
                                                 androidx.compose.ui.res
                                                     .stringResource(dev.auriya.app.R.string.common_disabled)
@@ -422,6 +439,20 @@ fun ConfigScreen(viewModel: UiViewModel) {
                                     val updated = settings.copy(modes = updatedModes)
                                     persistChanges(updated)
                                 },
+                                waltEnabled = waltEnabled,
+                                waltAutoTune = waltAutoTune,
+                                onWaltEnabledChange = { enabled ->
+                                    waltEnabled = enabled
+                                    val updated = settings.copy(walt = settings.walt.copy(enabled = enabled))
+                                    persistChanges(updated)
+                                },
+                                onWaltAutoTuneChange = { autoTune ->
+                                    waltAutoTune = autoTune
+                                    val updated = settings.copy(walt = settings.walt.copy(autoTune = autoTune))
+                                    persistChanges(updated)
+                                },
+                                ceilingDefault = ceilingDefault,
+                                onOpenCeilingPicker = { showCeilingPopup = true },
                             )
                         }
 
@@ -448,11 +479,17 @@ fun ConfigScreen(viewModel: UiViewModel) {
                                     val updated = settings.copy(dnd = settings.dnd.copy(defaultEnable = it))
                                     persistChanges(updated)
                                 },
+                                windowAutoRotation = windowAutoRotation,
+                                onWindowAutoRotationChange = { autoRot ->
+                                    windowAutoRotation = autoRot
+                                    val updated = settings.copy(window = settings.window.copy(autoRotation = autoRot))
+                                    persistChanges(updated)
+                                },
                             )
                         }
 
                         ConfigSubScreen.FLOATING_OVERLAY -> {
-                            item {
+                            item(key = "floating_overlay", contentType = "overlay_config") {
                                 FloatingOverlayContent()
                             }
                         }
@@ -528,6 +565,19 @@ fun ConfigScreen(viewModel: UiViewModel) {
                 showTuneProfilePopup = false
             },
             onDismiss = { showTuneProfilePopup = false },
+        )
+    }
+
+    if (showCeilingPopup) {
+        CeilingPickerPopup(
+            selectedCeiling = ceilingDefault,
+            onSelect = { level ->
+                ceilingDefault = level
+                val updated = settings.copy(ceiling = settings.ceiling.copy(default = level))
+                persistChanges(updated)
+                showCeilingPopup = false
+            },
+            onDismiss = { showCeilingPopup = false },
         )
     }
 

@@ -84,7 +84,6 @@ private sealed interface AppRoute {
     data object Settings : AppRoute
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuriyaNavigation(
     viewModel: UiViewModel,
@@ -97,6 +96,7 @@ fun AuriyaNavigation(
     val saveableStateHolder = rememberSaveableStateHolder()
     val themePrefs by themeViewModel.prefs.collectAsStateWithLifecycle()
     val governors by viewModel.availableGovernors.collectAsStateWithLifecycle()
+    val supportedRefreshRates by viewModel.supportedRefreshRates.collectAsStateWithLifecycle()
     val gameList by viewModel.gameList.collectAsStateWithLifecycle()
     val thermalAvailable by viewModel.thermalAvailable.collectAsStateWithLifecycle()
 
@@ -269,6 +269,7 @@ fun AuriyaNavigation(
                                 GameProfileScreen(
                                     game = current,
                                     governorOptions = governors,
+                                    supportedRefreshRates = supportedRefreshRates,
                                     isExistingProfile = isExisting,
                                     thermalAvailable = thermalAvailable,
                                     onDismiss = { editingGameProfile = null },
@@ -416,6 +417,7 @@ fun AuriyaNavigation(
                                                         GameProfileScreen(
                                                             game = current,
                                                             governorOptions = governors,
+                                                            supportedRefreshRates = supportedRefreshRates,
                                                             isExistingProfile = isExisting,
                                                             thermalAvailable = thermalAvailable,
                                                             onDismiss = { selectedGameProfile = null },

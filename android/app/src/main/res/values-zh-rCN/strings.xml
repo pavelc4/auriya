@@ -539,4 +539,20 @@
     <string name="profile_preset_fas_description">零延迟帧交付，时钟频率动态快速拉升，带来电竞级响应速度。</string>
     <string name="config_performance_profile">性能配置</string>
     <string name="config_performance_profile_sub">为 CPU、GPU 与帧调度选择优化配置</string>
+
+    <string name="config_sec_walt">WALT 调度器</string>
+    <string name="config_walt_enable">WALT 优化</string>
+    <string name="config_walt_enable_desc">调节 Qualcomm WALT 迁移阈值与统计窗口参数</string>
+    <string name="config_walt_auto_tune">WALT 自动调优</string>
+    <string name="config_walt_auto_tune_desc">根据 CPU 簇架构动态计算调度阈值</string>
+    <string name="config_sec_ceiling">CPU 频率上限</string>
+    <string name="config_ceiling_default">默认上限等级</string>
+    <string name="config_ceiling_default_desc">在生效时限制 CPU 最高频率范围</string>
+    <string name="config_ceiling_low">低</string>
+    <string name="config_ceiling_balance">均衡</string>
+    <string name="config_ceiling_high">高</string>
+    <string name="config_sec_window">窗口与显示</string>
+    <string name="config_window_auto_rotation">自动旋转策略</string>
+    <string name="config_window_auto_rotation_desc">在游戏外保持屏幕自动旋转开启</string>
+    <string name="games_refresh_default">系统默认</string>
 </resources>

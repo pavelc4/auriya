@@ -395,6 +395,7 @@ fun GamesScreen(
                         modifier =
                             Modifier
                                 .fillMaxSize()
+                                .imePadding()
                                 .graphicsLayer { translationY = contentTranslationY }
                                 .padding(horizontal = 16.dp),
                         contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp),

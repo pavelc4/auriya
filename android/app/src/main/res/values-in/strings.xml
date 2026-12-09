@@ -624,4 +624,20 @@
     <string name="hero_kinetic_support_bottom">TRAKTIR KOPI? | OPEN SOURCE | AURIYA | SUPPORT</string>
     <string name="hero_kinetic_donate_top">TERIMA KASIH | SUPPORT | TERIMA KASIH</string>
     <string name="hero_kinetic_donate_bottom">TRAKTIR KOPI? | OPEN SOURCE | AURIYA | SUPPORT</string>
+
+    <string name="config_sec_walt">PENJADWAL WALT</string>
+    <string name="config_walt_enable">Optimasi WALT</string>
+    <string name="config_walt_enable_desc">Atur parameter migrasi dan window kernel Qualcomm WALT</string>
+    <string name="config_walt_auto_tune">Auto-Tune WALT</string>
+    <string name="config_walt_auto_tune_desc">Hitung ambang batas otomatis berdasarkan tata letak cluster CPU</string>
+    <string name="config_sec_ceiling">BATAS FREKUENSI CPU</string>
+    <string name="config_ceiling_default">Level Ceiling Default</string>
+    <string name="config_ceiling_default_desc">Batasi frekuensi maksimum CPU saat aktif</string>
+    <string name="config_ceiling_low">Low</string>
+    <string name="config_ceiling_balance">Balance</string>
+    <string name="config_ceiling_high">High</string>
+    <string name="config_sec_window">JENDELA &amp; LAYAR</string>
+    <string name="config_window_auto_rotation">Kebijakan Rotasi Otomatis</string>
+    <string name="config_window_auto_rotation_desc">Biarkan rotasi otomatis layar aktif di luar game</string>
+    <string name="games_refresh_default">Default sistem</string>
 </resources>

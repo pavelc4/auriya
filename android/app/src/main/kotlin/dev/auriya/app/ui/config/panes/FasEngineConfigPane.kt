@@ -4,6 +4,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.res.stringResource
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.ClickableSettingItem
 import dev.auriya.app.ui.components.SettingsSubsection
@@ -44,9 +45,17 @@ fun LazyListScope.fasEngineConfigPane(
     onMarginFinished: () -> Unit,
     onThermalChange: (Float) -> Unit,
     onThermalFinished: () -> Unit,
+    // WALT Scheduler Controls
+    waltEnabled: Boolean,
+    waltAutoTune: Boolean,
+    onWaltEnabledChange: (Boolean) -> Unit,
+    onWaltAutoTuneChange: (Boolean) -> Unit,
+    // CPU Ceiling Controls
+    ceilingDefault: String,
+    onOpenCeilingPicker: () -> Unit,
 ) {
     // 1. Info Card
-    item {
+    item(key = "fas_info", contentType = "info_card") {
         PopupInfoCard(
             icon = Icons.Outlined.AutoGraph,
             title = androidx.compose.ui.res.stringResource(R.string.config_fas_info_title),
@@ -55,7 +64,7 @@ fun LazyListScope.fasEngineConfigPane(
     }
 
     // 2. FAS Configuration Subsection
-    item {
+    item(key = "fas_config", contentType = "settings_group") {
         SettingsSubsection(
             title = androidx.compose.ui.res.stringResource(R.string.config_sec_fas),
         ) {
@@ -111,7 +120,7 @@ fun LazyListScope.fasEngineConfigPane(
     }
 
     // 3. Dynamic Governor Controls Subsection
-    item {
+    item(key = "dynamic_governor", contentType = "settings_group") {
         SettingsSubsection(
             title = androidx.compose.ui.res.stringResource(R.string.config_sec_dynamic_gov),
         ) {
@@ -154,8 +163,55 @@ fun LazyListScope.fasEngineConfigPane(
         }
     }
 
-    // 4. Preset Tuning Subsection
-    item {
+    // 4. WALT Scheduler Controls Subsection
+    item(key = "walt_scheduler", contentType = "settings_group") {
+        SettingsSubsection(
+            title = stringResource(R.string.config_sec_walt),
+        ) {
+            val total = 2
+            SwitchSettingItem(
+                title = stringResource(R.string.config_walt_enable),
+                subtitle = stringResource(R.string.config_walt_enable_desc),
+                checked = waltEnabled,
+                onCheckedChange = onWaltEnabledChange,
+                icon = Icons.Outlined.Analytics,
+                shape = itemShapeFor(0, total),
+            )
+            SwitchSettingItem(
+                title = stringResource(R.string.config_walt_auto_tune),
+                subtitle = stringResource(R.string.config_walt_auto_tune_desc),
+                checked = waltAutoTune,
+                onCheckedChange = onWaltAutoTuneChange,
+                icon = Icons.Outlined.AutoFixHigh,
+                shape = itemShapeFor(1, total),
+                enabled = waltEnabled,
+            )
+        }
+    }
+
+    // 5. CPU Ceiling Controls Subsection
+    item(key = "cpu_ceiling", contentType = "settings_group") {
+        SettingsSubsection(
+            title = stringResource(R.string.config_sec_ceiling),
+        ) {
+            val (ceilingIcon, ceilingLabelRes) =
+                when (ceilingDefault.lowercase()) {
+                    "low" -> Icons.Outlined.Eco to R.string.config_ceiling_low
+                    "high" -> Icons.Outlined.Bolt to R.string.config_ceiling_high
+                    else -> Icons.Outlined.Tune to R.string.config_ceiling_balance
+                }
+            ClickableSettingItem(
+                title = stringResource(R.string.config_ceiling_default),
+                subtitle = "${stringResource(ceilingLabelRes)} · ${stringResource(R.string.config_ceiling_default_desc)}",
+                onClick = onOpenCeilingPicker,
+                icon = ceilingIcon,
+                shape = itemShapeFor(0, 1),
+            )
+        }
+    }
+
+    // 6. Preset Tuning Subsection
+    item(key = "preset_tuning", contentType = "settings_group") {
         SettingsSubsection(
             title = androidx.compose.ui.res.stringResource(R.string.config_sec_preset_tuning),
         ) {

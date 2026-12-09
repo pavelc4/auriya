@@ -19,11 +19,11 @@ import dev.auriya.app.ui.components.rememberExpandedSheetState
 import dev.auriya.app.ui.games.detail.*
 import dev.auriya.shared.model.GameProfile
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GameProfileScreen(
     game: GameProfile,
     governorOptions: List<String>,
+    supportedRefreshRates: List<Int> = emptyList(),
     isExistingProfile: Boolean = true,
     thermalAvailable: Boolean = false,
     onDismiss: () -> Unit,
@@ -209,16 +209,17 @@ fun GameProfileScreen(
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
+            val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             LazyColumn(
                 modifier =
                     Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp),
+                contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp + navBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // Hero Header Card
-                item {
+                item(key = "game_hero", contentType = "hero") {
                     GameProfileHeroHeader(
                         label = appLabel,
                         iconBitmap = iconBitmap,
@@ -232,11 +233,11 @@ fun GameProfileScreen(
                 }
 
                 // Section 1: Performance
-                item {
+                item(key = "sec_perf_label", contentType = "section_label") {
                     SectionLabel("Performance")
                 }
 
-                item {
+                item(key = "sec_perf_list", contentType = "expressive_list") {
                     ExpressiveList(count = if (thermalAvailable) 5 else 4) { index ->
                         when (index) {
                             0 -> {
@@ -266,14 +267,12 @@ fun GameProfileScreen(
                             }
 
                             3 -> {
-                                SliderRow(
-                                    title = stringResource(R.string.games_refresh_rate),
-                                    value = refreshRate,
-                                    onChange = { refreshRate = it },
-                                    onValueChangeFinished = { updateAndSave(refresh = refreshRate) },
-                                    range = 0f..120f,
-                                    steps = 3,
-                                    valueLabel = if (refreshRate.toInt() == 0) "System default" else "${refreshRate.toInt()} Hz",
+                                RefreshRateRow(
+                                    selectedRate = refreshRate.toInt().takeIf { it > 0 },
+                                    supportedRates = supportedRefreshRates,
+                                    onSelect = { rate ->
+                                        updateAndSave(refresh = rate?.toFloat() ?: 0f)
+                                    },
                                 )
                             }
 
@@ -290,11 +289,11 @@ fun GameProfileScreen(
                 }
 
                 // Section 2: System Triggers
-                item {
+                item(key = "sec_triggers_label", contentType = "section_label") {
                     SectionLabel("System triggers")
                 }
 
-                item {
+                item(key = "sec_triggers_list", contentType = "expressive_list") {
                     ExpressiveList(count = 2) { index ->
                         when (index) {
                             0 -> {
@@ -321,11 +320,11 @@ fun GameProfileScreen(
                 }
 
                 // Section 3: Hardware & OS Actuators
-                item {
+                item(key = "sec_actuators_label", contentType = "section_label") {
                     SectionLabel(stringResource(R.string.games_actuators_section))
                 }
 
-                item {
+                item(key = "sec_actuators_list", contentType = "expressive_list") {
                     ExpressiveList(count = 6) { index ->
                         when (index) {
                             0 -> {

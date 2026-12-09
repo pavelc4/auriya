@@ -539,4 +539,20 @@
     <string name="profile_preset_fas_description">Zero-margin frame delivery with rapid dynamic clock ramp-up for competitive response.</string>
     <string name="config_performance_profile">Performance Profile</string>
     <string name="config_performance_profile_sub">Choose an optimization profile for CPU, GPU, and frame pacing</string>
+
+    <string name="config_sec_walt">WALT 排程器</string>
+    <string name="config_walt_enable">WALT 最佳化</string>
+    <string name="config_walt_enable_desc">調整 Qualcomm WALT 遷移閾值與統計視窗參數</string>
+    <string name="config_walt_auto_tune">WALT 自動調校</string>
+    <string name="config_walt_auto_tune_desc">依據 CPU 叢集架構動態計算排程閾值</string>
+    <string name="config_sec_ceiling">CPU 頻率上限</string>
+    <string name="config_ceiling_default">預設上限等級</string>
+    <string name="config_ceiling_default_desc">啟用時限制 CPU 最高頻率範圍</string>
+    <string name="config_ceiling_low">低</string>
+    <string name="config_ceiling_balance">均衡</string>
+    <string name="config_ceiling_high">高</string>
+    <string name="config_sec_window">視窗與顯示</string>
+    <string name="config_window_auto_rotation">自動旋轉策略</string>
+    <string name="config_window_auto_rotation_desc">在遊戲外維持螢幕自動旋轉開啟</string>
+    <string name="games_refresh_default">系統預設</string>
 </resources>

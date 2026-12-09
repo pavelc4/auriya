@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
@@ -33,9 +34,12 @@ fun LazyListScope.systemServicesConfigPane(
     // DND
     dndEnabled: Boolean,
     onDndEnabledChange: (Boolean) -> Unit,
+    // Window
+    windowAutoRotation: Boolean,
+    onWindowAutoRotationChange: (Boolean) -> Unit,
 ) {
     // 1. Info Card
-    item {
+    item(key = "services_info", contentType = "info_card") {
         PopupInfoCard(
             icon = Icons.Outlined.Dns,
             title = stringResource(R.string.config_daemon_info_title),
@@ -44,7 +48,7 @@ fun LazyListScope.systemServicesConfigPane(
     }
 
     // 2. Daemon Controls Subsection
-    item {
+    item(key = "daemon_controls", contentType = "settings_group") {
         SettingsSubsection(
             title = stringResource(R.string.config_sec_daemon_controls),
         ) {
@@ -89,7 +93,7 @@ fun LazyListScope.systemServicesConfigPane(
     }
 
     // 3. Scaling Settings Subsection
-    item {
+    item(key = "scaling_settings", contentType = "settings_group") {
         SettingsSubsection(
             title = stringResource(R.string.config_sec_scaling),
         ) {
@@ -109,7 +113,7 @@ fun LazyListScope.systemServicesConfigPane(
     }
 
     // 4. DND Automation Subsection
-    item {
+    item(key = "dnd_automation", contentType = "settings_group") {
         SettingsSubsection(
             title = stringResource(R.string.config_sec_dnd_auto),
         ) {
@@ -121,6 +125,22 @@ fun LazyListScope.systemServicesConfigPane(
                 onCheckedChange = onDndEnabledChange,
                 icon = Icons.Outlined.DoNotDisturbOn,
                 shape = itemShapeFor(0, total),
+            )
+        }
+    }
+
+    // 5. Window & Display Subsection
+    item(key = "window_display", contentType = "settings_group") {
+        SettingsSubsection(
+            title = stringResource(R.string.config_sec_window),
+        ) {
+            SwitchSettingItem(
+                title = stringResource(R.string.config_window_auto_rotation),
+                subtitle = stringResource(R.string.config_window_auto_rotation_desc),
+                checked = windowAutoRotation,
+                onCheckedChange = onWindowAutoRotationChange,
+                icon = Icons.Outlined.ScreenRotation,
+                shape = itemShapeFor(0, 1),
             )
         }
     }
