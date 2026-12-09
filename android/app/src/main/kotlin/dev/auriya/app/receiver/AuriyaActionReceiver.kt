@@ -6,6 +6,8 @@ import android.content.Intent
 import android.widget.Toast
 import dev.auriya.app.data.stats.AutoRecordPrefs
 import dev.auriya.app.data.stats.BenchmarkRecorder
+import dev.auriya.app.discord.DiscordAuthManager
+import dev.auriya.app.service.DiscordPresenceService
 
 class AuriyaActionReceiver : BroadcastReceiver() {
     override fun onReceive(
@@ -29,6 +31,11 @@ class AuriyaActionReceiver : BroadcastReceiver() {
                         recorder.startManualRecording(pkg, mode.lowercase())
                     }
                 }
+
+                // 3. Start Discord Rich Presence only when configured and enabled
+                if (DiscordAuthManager.getInstance(context).shouldTriggerService()) {
+                    DiscordPresenceService.startForGame(context, pkg, mode)
+                }
             }
 
             "dev.auriya.app.ACTION_GAME_EXIT" -> {
@@ -36,6 +43,9 @@ class AuriyaActionReceiver : BroadcastReceiver() {
                 val recorder = BenchmarkRecorder.getInstance(context)
                 if (recorder.isRecording.value) {
                     recorder.stopManualRecording()
+                }
+                if (DiscordAuthManager.getInstance(context).shouldTriggerService()) {
+                    DiscordPresenceService.scheduleExit(context)
                 }
             }
 

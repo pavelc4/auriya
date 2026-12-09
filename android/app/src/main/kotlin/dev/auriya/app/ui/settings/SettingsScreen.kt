@@ -52,6 +52,7 @@ import java.io.File
 private enum class SettingsSubScreen {
     NONE,
     APP,
+    DISCORD_RPC,
     DEVELOPER_OPTIONS,
 }
 
@@ -131,7 +132,7 @@ fun SettingsScreen(
                 onClick = {
                     when (activeSubScreen) {
                         SettingsSubScreen.DEVELOPER_OPTIONS -> activeSubScreen = SettingsSubScreen.APP
-                        SettingsSubScreen.APP -> activeSubScreen = SettingsSubScreen.NONE
+                        SettingsSubScreen.APP, SettingsSubScreen.DISCORD_RPC -> activeSubScreen = SettingsSubScreen.NONE
                         SettingsSubScreen.NONE -> onNavigateBack()
                     }
                 },
@@ -173,6 +174,11 @@ fun SettingsScreen(
                                     .stringResource(R.string.settings_dev_options)
                             }
 
+                            SettingsSubScreen.DISCORD_RPC -> {
+                                androidx.compose.ui.res
+                                    .stringResource(R.string.settings_discord_title)
+                            }
+
                             SettingsSubScreen.NONE -> {
                                 androidx.compose.ui.res
                                     .stringResource(R.string.settings_title)
@@ -188,6 +194,11 @@ fun SettingsScreen(
                             SettingsSubScreen.APP -> {
                                 androidx.compose.ui.res
                                     .stringResource(R.string.settings_app_sub)
+                            }
+
+                            SettingsSubScreen.DISCORD_RPC -> {
+                                androidx.compose.ui.res
+                                    .stringResource(R.string.settings_discord_desc)
                             }
 
                             SettingsSubScreen.DEVELOPER_OPTIONS -> {
@@ -252,13 +263,15 @@ fun SettingsScreen(
                 },
                 label = "SettingsSubScreenTransition",
             ) { targetSubScreen ->
+                val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 LazyColumn(
                     modifier =
                         Modifier
                             .fillMaxSize()
+                            .imePadding()
                             .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(AuriyaTokens.padding.normal),
-                    contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp),
+                    contentPadding = PaddingValues(top = 16.dp, bottom = navBottomPadding + 24.dp),
                 ) {
                     when (targetSubScreen) {
                         SettingsSubScreen.NONE -> {
@@ -267,7 +280,7 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    val totalItems = 4
+                                    val totalItems = 5
 
                                     SettingsMenuItem(
                                         icon = Icons.Filled.Build,
@@ -294,6 +307,18 @@ fun SettingsScreen(
                                     )
 
                                     SettingsMenuItem(
+                                        icon = Icons.Filled.SportsEsports,
+                                        title =
+                                            androidx.compose.ui.res
+                                                .stringResource(R.string.settings_discord_title),
+                                        subtitle =
+                                            androidx.compose.ui.res
+                                                .stringResource(R.string.settings_discord_desc),
+                                        onClick = { activeSubScreen = SettingsSubScreen.DISCORD_RPC },
+                                        shape = itemShapeFor(2, totalItems),
+                                    )
+
+                                    SettingsMenuItem(
                                         icon = Icons.Filled.SystemUpdateAlt,
                                         title =
                                             androidx.compose.ui.res
@@ -302,7 +327,7 @@ fun SettingsScreen(
                                             androidx.compose.ui.res
                                                 .stringResource(R.string.settings_update_desc),
                                         onClick = { showUpdateSheet = true },
-                                        shape = itemShapeFor(2, totalItems),
+                                        shape = itemShapeFor(3, totalItems),
                                     )
 
                                     SettingsMenuItem(
@@ -314,7 +339,7 @@ fun SettingsScreen(
                                             androidx.compose.ui.res
                                                 .stringResource(R.string.settings_about_desc),
                                         onClick = onNavigateToAbout,
-                                        shape = itemShapeFor(3, totalItems),
+                                        shape = itemShapeFor(4, totalItems),
                                     )
                                 }
                             }
@@ -400,6 +425,12 @@ fun SettingsScreen(
                                         shape = itemShapeFor(0, 1),
                                     )
                                 }
+                            }
+                        }
+
+                        SettingsSubScreen.DISCORD_RPC -> {
+                            item(key = "discord_rpc_settings", contentType = "discord_rpc") {
+                                DiscordSettingsContent()
                             }
                         }
 

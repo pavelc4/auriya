@@ -19,6 +19,14 @@ val signingProperties =
         }
     }
 
+val localPropertiesFile = rootProject.file("local.properties")
+val localProperties =
+    Properties().apply {
+        if (localPropertiesFile.exists()) {
+            localPropertiesFile.inputStream().use { load(it) }
+        }
+    }
+
 // ── Version from Cargo.toml ─────────────────────────────────────
 // Manager version follows the daemon version automatically so the
 // two never drift.  Override via -PcargoVersion=X.Y.Z and
@@ -102,7 +110,12 @@ android {
         versionName = auriyaVersionName
 
 
+        val discordClientId =
+            (localProperties.getProperty("DISCORD_CLIENT_ID")
+                ?: System.getenv("DISCORD_CLIENT_ID")
+                ?: "").trim()
         resValue("string", "auriya_supported_locales", discoveredSupportedTags.joinToString(","))
+        resValue("string", "discord_client_id", discordClientId)
 
         vectorDrawables.useSupportLibrary = true
     }
