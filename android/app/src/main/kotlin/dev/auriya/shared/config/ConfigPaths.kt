@@ -3,8 +3,8 @@ package dev.auriya.shared.config
 /**
  * Filesystem paths shared between the Rust daemon and the Android app.
  *
- * These constants are the single source of truth on the Kotlin side —
- * the Rust daemon mirrors them in `src/core/config/mod.rs`.
+ * These constants are the single source of truth on the Kotlin side,
+ * and the Rust daemon mirrors them in `src/core/config/mod.rs`.
  */
 object ConfigPaths {
     const val CONFIG_DIR: String = "/data/adb/.config/auriya"

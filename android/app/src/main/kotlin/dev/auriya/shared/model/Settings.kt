@@ -1,5 +1,8 @@
 package dev.auriya.shared.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class Settings(
     val daemon: DaemonConfig = DaemonConfig(),
     val cpu: CpuConfig = CpuConfig(),

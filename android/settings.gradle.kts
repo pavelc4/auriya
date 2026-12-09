@@ -23,5 +23,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "auriya-android"
 
-include(":shared")
 include(":app")

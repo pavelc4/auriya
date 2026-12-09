@@ -1,5 +1,7 @@
 package dev.auriya.shared.model
 
+import androidx.compose.runtime.Immutable
+
 data class GameProfile(
     val packageName: String,
     val cpuGovernor: String,
@@ -16,6 +18,7 @@ data class GameProfile(
     val freezeRotation: Boolean = false,
 )
 
+@Immutable
 data class GameList(
     val games: List<GameProfile> = emptyList(),
 )
