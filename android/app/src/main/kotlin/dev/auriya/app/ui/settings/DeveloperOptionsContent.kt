@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.ActionSettingItem
+import dev.auriya.app.ui.components.BackgroundExemptionBottomSheet
 import dev.auriya.app.ui.components.ClickableSettingItem
 import dev.auriya.app.ui.components.InfoSettingItem
 import dev.auriya.app.ui.components.SettingsSubsection
@@ -53,6 +55,7 @@ fun DeveloperOptionsContent(
     val isExportingLogs by viewModel.isExportingLogs.collectAsStateWithLifecycle()
     var showPreviewSupportSheet by remember { mutableStateOf(false) }
     var showPreviewUpdateSheet by remember { mutableStateOf(false) }
+    var showPreviewBatterySheet by remember { mutableStateOf(false) }
 
     if (showPreviewSupportSheet) {
         SupportReminderBottomSheet(
@@ -66,6 +69,14 @@ fun DeveloperOptionsContent(
             mode = OtaSheetMode.UPDATE_PROMPT,
             previewPrompt = true,
             onDismiss = { showPreviewUpdateSheet = false },
+        )
+    }
+
+    if (showPreviewBatterySheet) {
+        BackgroundExemptionBottomSheet(
+            onAllowedOrDismissed = { showPreviewBatterySheet = false },
+            onSnooze = { showPreviewBatterySheet = false },
+            isPreview = true,
         )
     }
 
@@ -116,6 +127,7 @@ fun DeveloperOptionsContent(
         PopupPreviewsSection(
             onTriggerSupport = { showPreviewSupportSheet = true },
             onTriggerUpdate = { showPreviewUpdateSheet = true },
+            onTriggerBattery = { showPreviewBatterySheet = true },
         )
 
         DaemonOperationsSection(
@@ -141,11 +153,12 @@ fun DeveloperOptionsContent(
 private fun PopupPreviewsSection(
     onTriggerSupport: () -> Unit,
     onTriggerUpdate: () -> Unit,
+    onTriggerBattery: () -> Unit,
 ) {
     SettingsSubsection(
         title = stringResource(R.string.dev_popup_previews),
     ) {
-        val total = 2
+        val total = 3
         ActionSettingItem(
             title = stringResource(R.string.dev_trigger_support_popup),
             subtitle = stringResource(R.string.dev_trigger_support_popup_desc),
@@ -169,6 +182,18 @@ private fun PopupPreviewsSection(
             actionContainerColor = MaterialTheme.colorScheme.primary,
             actionContentColor = MaterialTheme.colorScheme.onPrimary,
             shape = itemShapeFor(1, total),
+        )
+        ActionSettingItem(
+            title = stringResource(R.string.dev_trigger_battery_popup),
+            subtitle = stringResource(R.string.dev_trigger_battery_popup_desc),
+            actionText = stringResource(R.string.dev_trigger_preview),
+            onAction = onTriggerBattery,
+            icon = Icons.Rounded.BatteryChargingFull,
+            iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+            actionContainerColor = MaterialTheme.colorScheme.primary,
+            actionContentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = itemShapeFor(2, total),
         )
     }
 }

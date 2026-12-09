@@ -35,11 +35,14 @@ import dev.auriya.app.data.shouldShowSupportReminder
 import dev.auriya.app.data.update.AUTO_UPDATE_COOLDOWN_MS
 import dev.auriya.app.data.update.OtaSheetState
 import dev.auriya.app.data.update.OtaUpdateManager
+import dev.auriya.app.discord.DiscordAuthManager
 import dev.auriya.app.ui.components.AuriyaBottomBar
 import dev.auriya.app.ui.components.AuriyaLoadingIndicator
 import dev.auriya.app.ui.components.AuriyaMotion
 import dev.auriya.app.ui.components.AuriyaNavItem
+import dev.auriya.app.ui.components.BackgroundExemptionBottomSheet
 import dev.auriya.app.ui.components.SupportReminderBottomSheet
+import dev.auriya.app.ui.components.isIgnoringBatteryOptimizations
 import dev.auriya.app.ui.components.recordBackdrop
 import dev.auriya.app.ui.config.ConfigScreen
 import dev.auriya.app.ui.games.GameProfileScreen
@@ -70,6 +73,8 @@ enum class NavigationTab(
 }
 
 internal enum class SubScreen { None, Language, About, Appearance, Settings }
+
+private const val BATTERY_PROMPT_SNOOZE_MS = 7L * 24L * 60L * 60L * 1000L
 
 private sealed interface AppRoute {
     data object Main : AppRoute
@@ -155,6 +160,8 @@ fun AuriyaNavigation(
                 val updateManager = remember(context) { OtaUpdateManager.getInstance(context) }
                 var sessionStartupDone by rememberSaveable { mutableStateOf(false) }
                 var startupAvailableUpdate by remember { mutableStateOf<OtaSheetState.Available?>(null) }
+                var showBatteryExemptionPrompt by rememberSaveable { mutableStateOf(false) }
+                var pendingBatteryPromptAfterOta by rememberSaveable { mutableStateOf(false) }
                 var showSupportReminder by rememberSaveable { mutableStateOf(false) }
                 val isHomeIdle by
                     rememberUpdatedState(
@@ -174,6 +181,10 @@ fun AuriyaNavigation(
                     // Defer PackageManager scan until after the initial frame settles.
                     viewModel.loadInstalledApps(context.packageManager)
                     val otaNow = System.currentTimeMillis()
+                    val discordAuth = DiscordAuthManager.getInstance(context)
+                    val needsBatteryPrompt =
+                        !isIgnoringBatteryOptimizations(context) &&
+                            (!appPrefs.isBatteryExemptionSnoozed(otaNow) || discordAuth.isFgsBlockedWarning())
                     if (!appPrefs.isOtaSnoozed(otaNow)) {
                         val available =
                             if (appPrefs.shouldAutoCheckOta(otaNow, AUTO_UPDATE_COOLDOWN_MS)) {
@@ -182,9 +193,15 @@ fun AuriyaNavigation(
                                 updateManager.evaluateCachedRelease()
                             }
                         if (available != null) {
+                            pendingBatteryPromptAfterOta = needsBatteryPrompt
                             startupAvailableUpdate = available
                             return@LaunchedEffect
                         }
+                    }
+
+                    if (needsBatteryPrompt && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        showBatteryExemptionPrompt = true
+                        return@LaunchedEffect
                     }
 
                     delay(SUPPORT_SETTLE_DELAY_MS)
@@ -199,11 +216,32 @@ fun AuriyaNavigation(
                     OtaUpdateBottomSheet(
                         initialAvailable = available,
                         mode = OtaSheetMode.UPDATE_PROMPT,
-                        onDismiss = { startupAvailableUpdate = null },
+                        onDismiss = {
+                            startupAvailableUpdate = null
+                            if (pendingBatteryPromptAfterOta) {
+                                pendingBatteryPromptAfterOta = false
+                                showBatteryExemptionPrompt = true
+                            }
+                        },
                     )
                 }
 
-                if (showSupportReminder && startupAvailableUpdate == null) {
+                if (showBatteryExemptionPrompt && startupAvailableUpdate == null) {
+                    BackgroundExemptionBottomSheet(
+                        onAllowedOrDismissed = {
+                            DiscordAuthManager.getInstance(context).setFgsBlockedWarning(false)
+                            showBatteryExemptionPrompt = false
+                        },
+                        onSnooze = {
+                            appPrefs.snoozeBatteryExemptionUntil(
+                                System.currentTimeMillis() + BATTERY_PROMPT_SNOOZE_MS,
+                            )
+                            showBatteryExemptionPrompt = false
+                        },
+                    )
+                }
+
+                if (showSupportReminder && startupAvailableUpdate == null && !showBatteryExemptionPrompt) {
                     SupportReminderBottomSheet(
                         onSupportClicked = {
                             appPrefs.dismissSupportPromptForever()

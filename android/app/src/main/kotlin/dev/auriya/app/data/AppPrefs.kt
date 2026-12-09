@@ -95,6 +95,19 @@ class AppPrefs private constructor(
         return nowMs < until
     }
 
+    fun snoozeBatteryExemptionUntil(epochMs: Long) {
+        scope.launch {
+            dataStore.edit { prefs ->
+                prefs[KEY_BATTERY_EXEMPTION_SNOOZE_UNTIL_MS] = epochMs
+            }
+        }
+    }
+
+    suspend fun isBatteryExemptionSnoozed(nowMs: Long): Boolean {
+        val until = dataStore.data.first()[KEY_BATTERY_EXEMPTION_SNOOZE_UNTIL_MS] ?: 0L
+        return nowMs < until
+    }
+
     suspend fun shouldAutoCheckOta(
         nowMs: Long,
         cooldownMs: Long,
@@ -155,6 +168,7 @@ class AppPrefs private constructor(
         private val KEY_GAMES_BANNER_DISMISSED = booleanPreferencesKey("games_banner_dismissed")
         private val KEY_LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
         private val KEY_OTA_SNOOZE_UNTIL_MS = longPreferencesKey("ota_snooze_until_ms")
+        private val KEY_BATTERY_EXEMPTION_SNOOZE_UNTIL_MS = longPreferencesKey("battery_exemption_snooze_until_ms")
         private val KEY_CACHED_RELEASE_JSON = stringPreferencesKey("cached_release_json")
         private val KEY_FIRST_LAUNCH_MS = longPreferencesKey("first_launch_epoch_ms")
         private val KEY_APP_LAUNCH_COUNT = intPreferencesKey("app_launch_count")

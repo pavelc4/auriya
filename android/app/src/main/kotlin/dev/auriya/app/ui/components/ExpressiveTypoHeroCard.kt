@@ -42,6 +42,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -89,6 +90,7 @@ fun ExpressiveTypoHeroCard(
     stageContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     stageContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     cardContainerColor: Color = monetCardColor(tintRatio = 0.30f),
+    marqueeFontSize: TextUnit = 60.sp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -103,6 +105,7 @@ fun ExpressiveTypoHeroCard(
                 bottomText = bottomKineticText,
                 containerColor = stageContainerColor,
                 contentColor = stageContentColor,
+                fontSize = marqueeFontSize,
             )
             HorizontalDivider(
                 thickness = 1.dp,
@@ -126,6 +129,7 @@ private fun KineticTypeStage(
     bottomText: String,
     containerColor: Color,
     contentColor: Color,
+    fontSize: TextUnit = 60.sp,
 ) {
     val inPreview = LocalInspectionMode.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -148,12 +152,12 @@ private fun KineticTypeStage(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val topStyle =
-        remember {
+        remember(fontSize) {
             TextStyle(
                 fontFamily = EditorialDisplaySerif,
-                fontSize = 64.sp,
-                letterSpacing = (-0.055).em,
-                lineHeight = 0.90.em,
+                fontSize = fontSize,
+                letterSpacing = (-0.045).em,
+                lineHeight = 0.96.em,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             )
         }
@@ -238,14 +242,15 @@ private fun KineticTypeStage(
             )
         }
 
-    val gapPx = with(density) { (-14).dp.toPx() }
-    val verticalPaddingPx = with(density) { 8.dp.toPx() }
-    val centerBiasPx = with(density) { 6.dp.toPx() }
+    val gapPx = with(density) { (if (fontSize.value < 50f) 2.dp else 4.dp).toPx() }
+    val verticalPaddingPx = with(density) { (if (fontSize.value < 50f) 10.dp else 14.dp).toPx() }
+    val centerBiasPx = 0f
+    val minHeightDp = if (fontSize.value < 50f) 76.dp else 116.dp
     val stageHeight =
         with(density) {
             ((topLayout.size.height + bottomLayout.size.height + gapPx).coerceAtLeast(1f) + verticalPaddingPx * 2)
                 .toDp()
-                .coerceAtLeast(116.dp)
+                .coerceAtLeast(minHeightDp)
         }
 
     Surface(
