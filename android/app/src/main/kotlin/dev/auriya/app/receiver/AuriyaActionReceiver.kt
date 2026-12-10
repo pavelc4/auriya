@@ -26,10 +26,7 @@ class AuriyaActionReceiver : BroadcastReceiver() {
                 // 2. Check Auto Record
                 val autoRecordPrefs = AutoRecordPrefs.getInstance(context)
                 if (autoRecordPrefs.isAutoRecordEnabled(pkg)) {
-                    val recorder = BenchmarkRecorder.getInstance(context)
-                    if (!recorder.isRecording.value) {
-                        recorder.startManualRecording(pkg, mode.lowercase())
-                    }
+                    BenchmarkRecorder.getInstance(context).startAutoRecording(pkg, mode.lowercase())
                 }
 
                 // 3. Start Discord Rich Presence only when configured and enabled

@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -259,28 +260,22 @@ class OverlayService :
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
             }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(displayReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(displayReceiver, filter)
-        }
+        registerReceiver(displayReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
     }
 
     private fun startAsForeground() {
         val channelId = "auriya_overlay_channel"
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel =
-                NotificationChannel(
-                    channelId,
-                    getString(R.string.channel_overlay_name),
-                    NotificationManager.IMPORTANCE_LOW,
-                ).apply {
-                    description = getString(R.string.channel_overlay_desc)
-                    setShowBadge(false)
-                }
-            notificationManager.createNotificationChannel(channel)
-        }
+        val channel =
+            NotificationChannel(
+                channelId,
+                getString(R.string.channel_overlay_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = getString(R.string.channel_overlay_desc)
+                setShowBadge(false)
+            }
+        notificationManager.createNotificationChannel(channel)
 
         val pendingIntent =
             PendingIntent.getActivity(
@@ -301,7 +296,11 @@ class OverlayService :
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
 
-        startForeground(1003, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(1003, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1003, notification)
+        }
     }
 
     private fun buildWindowFlags(passthrough: Boolean): Int =
@@ -315,7 +314,10 @@ class OverlayService :
         val nextFlags = buildWindowFlags(enabled)
         if (lp.flags != nextFlags) {
             lp.flags = nextFlags
-            runCatching { wm.updateViewLayout(view, lp) }
+            try {
+                wm.updateViewLayout(view, lp)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -372,7 +374,12 @@ class OverlayService :
                                             if (newX != lp.x || newY != lp.y) {
                                                 lp.x = newX
                                                 lp.y = newY
-                                                overlayView?.let { runCatching { wm.updateViewLayout(it, lp) } }
+                                                overlayView?.let {
+                                                    try {
+                                                        wm.updateViewLayout(it, lp)
+                                                    } catch (_: Throwable) {
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -577,7 +584,7 @@ class OverlayService :
                 batTempVal = "%.0f°C".format(ipcBatTemp)
                 rawBatTempNum = ipcBatTemp
             } else {
-                runCatching {
+                try {
                     val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                     val raw = intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
                     if (raw > 0) {
@@ -585,6 +592,7 @@ class OverlayService :
                         batTempVal = "%.0f°C".format(c)
                         rawBatTempNum = c
                     }
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -592,13 +600,14 @@ class OverlayService :
         // 6. Memory (RAM, updated at the same stream interval)
         var ramVal = "--"
         if (config.showRam) {
-            runCatching {
+            try {
                 val actManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                 val memInfo = ActivityManager.MemoryInfo()
                 actManager.getMemoryInfo(memInfo)
                 val usedBytes = memInfo.totalMem - memInfo.availMem
                 val usedGB = usedBytes / (1024.0 * 1024.0 * 1024.0)
                 ramVal = "%.1fG".format(usedGB)
+            } catch (_: Throwable) {
             }
         }
 
@@ -662,10 +671,16 @@ class OverlayService :
     override fun onDestroy() {
         isRunning = false
         stopPolling()
-        runCatching { unregisterReceiver(displayReceiver) }
+        try {
+            unregisterReceiver(displayReceiver)
+        } catch (_: Throwable) {
+        }
         overlayView?.let {
             it.disposeComposition()
-            runCatching { wm.removeViewImmediate(it) }
+            try {
+                wm.removeViewImmediate(it)
+            } catch (_: Throwable) {
+            }
         }
         overlayView = null
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -681,20 +696,19 @@ class OverlayService :
 
         fun start(context: Context) {
             val intent = Intent(context, OverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching { context.startForegroundService(intent) }.onFailure {
-                    dev.auriya.app.data.RootShell.run(
-                        "am start-foreground-service -n ${context.packageName}/dev.auriya.app.service.OverlayService",
-                    )
-                }
-            } else {
-                context.startService(intent)
+            try {
+                context.startForegroundService(intent)
+            } catch (_: Throwable) {
+                dev.auriya.app.data.RootShell.run(
+                    "am start-foreground-service -n ${context.packageName}/dev.auriya.app.service.OverlayService",
+                )
             }
         }
 
         fun stop(context: Context) {
-            runCatching {
+            try {
                 context.stopService(Intent(context, OverlayService::class.java))
+            } catch (_: Throwable) {
             }
         }
     }

@@ -1,16 +1,20 @@
 package dev.auriya.app.service
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import dev.auriya.app.MainActivity
 import dev.auriya.app.R
+import dev.auriya.app.discord.DiscordAuthManager
 
 class BenchmarkRecordingService : Service() {
     companion object {
@@ -21,22 +25,24 @@ class BenchmarkRecordingService : Service() {
             context: Context,
             gameTitle: String,
         ) {
-            runCatching {
+            try {
                 val intent =
                     Intent(context, BenchmarkRecordingService::class.java).apply {
                         putExtra("game_title", gameTitle)
                     }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
+                context.startForegroundService(intent)
+            } catch (e: ForegroundServiceStartNotAllowedException) {
+                Log.w("BenchmarkRecording", "Background FGS blocked by battery limits: ${e.message}")
+                DiscordAuthManager.getInstance(context).setFgsBlockedWarning(true)
+            } catch (t: Throwable) {
+                Log.w("BenchmarkRecording", "Failed to start benchmark foreground service", t)
             }
         }
 
         fun stop(context: Context) {
-            runCatching {
+            try {
                 context.stopService(Intent(context, BenchmarkRecordingService::class.java))
+            } catch (_: Throwable) {
             }
         }
     }
@@ -71,24 +77,26 @@ class BenchmarkRecordingService : Service() {
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
 
-        startForeground(NOTIFICATION_ID, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel =
-                NotificationChannel(
-                    CHANNEL_ID,
-                    getString(R.string.channel_benchmark_name),
-                    NotificationManager.IMPORTANCE_LOW,
-                ).apply {
-                    description = getString(R.string.channel_benchmark_desc)
-                }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager?.createNotificationChannel(channel)
-        }
+        val channel =
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.channel_benchmark_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = getString(R.string.channel_benchmark_desc)
+            }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager?.createNotificationChannel(channel)
     }
 }

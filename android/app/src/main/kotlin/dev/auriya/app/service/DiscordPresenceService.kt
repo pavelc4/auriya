@@ -264,7 +264,7 @@ class DiscordPresenceService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "auriya_discord_rpc"
-        private const val NOTIFICATION_ID = 1003
+        private const val NOTIFICATION_ID = 1004
         private const val EXIT_GRACE_MS = 2_000L
 
         const val ACTION_START_GAME = "dev.auriya.app.discord.START_GAME"
@@ -293,12 +293,13 @@ class DiscordPresenceService : Service() {
         }
 
         fun scheduleExit(context: Context) {
-            runCatching {
+            try {
                 val intent =
                     Intent(context, DiscordPresenceService::class.java).apply {
                         action = ACTION_EXIT_GAME
                     }
                 context.startService(intent)
+            } catch (_: Throwable) {
             }
         }
 

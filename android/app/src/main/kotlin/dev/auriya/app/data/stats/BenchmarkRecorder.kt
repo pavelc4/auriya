@@ -55,6 +55,20 @@ class BenchmarkRecorder private constructor(
     }
 
     companion object {
+        internal enum class AutoSwitchAction { START, IGNORE, FINALIZE_AND_START }
+
+        internal fun resolveAutoSwitchAction(
+            isRecording: Boolean,
+            isManual: Boolean,
+            recordingPackage: String?,
+            incomingPackage: String,
+        ): AutoSwitchAction =
+            when {
+                !isRecording -> AutoSwitchAction.START
+                isManual || recordingPackage == incomingPackage -> AutoSwitchAction.IGNORE
+                else -> AutoSwitchAction.FINALIZE_AND_START
+            }
+
         @Volatile
         private var instance: BenchmarkRecorder? = null
 
@@ -221,6 +235,20 @@ class BenchmarkRecorder private constructor(
         restartMonitoring()
     }
 
+    fun startAutoRecording(
+        pkg: String,
+        profile: String = "balance",
+    ) {
+        when (resolveAutoSwitchAction(_isRecording.value, isManual, recordingPackage, pkg)) {
+            AutoSwitchAction.IGNORE -> return
+            AutoSwitchAction.FINALIZE_AND_START -> finalizeBuffer()
+            AutoSwitchAction.START -> Unit
+        }
+        val label = getAppLabel(pkg)
+        startBuffer(pkg, label, profile, manual = false)
+        restartMonitoring()
+    }
+
     fun stopManualRecording() {
         if (!_isRecording.value) return
         finalizeBuffer()
@@ -346,7 +374,7 @@ class BenchmarkRecorder private constructor(
 
     private fun getAppLabel(packageName: String): String =
         try {
-            val appInfo = pm.getApplicationInfo(packageName, 0)
+            val appInfo = pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
             pm.getApplicationLabel(appInfo).toString()
         } catch (_: Exception) {
             packageName.substringAfterLast('.')
