@@ -43,6 +43,11 @@ path = "tests/logger_test.rs"
 name = "dhat_alloc"
 path = "tests/dhat_alloc.rs"
 
+[[bench]]
+name = "hot_paths"
+path = "tests/bench/hot_paths.rs"
+harness = false
+
 [profile.release]
 opt-level = "z"
 lto = "fat"
@@ -91,6 +96,7 @@ rsbinder = { version = "0.13.0", features = ["android_14_plus", "macros"] }
 
 
 [dev-dependencies]
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 dhat = "0.3.3"
 loom = { version = "0.7.2", features = ["futures"] }
 nix = { version = "0.32.0", default-features = false, features = [
