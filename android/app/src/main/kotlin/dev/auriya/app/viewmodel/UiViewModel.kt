@@ -14,12 +14,15 @@ import androidx.lifecycle.viewModelScope
 import dev.auriya.app.data.AppIconCache
 import dev.auriya.app.data.LogExporter
 import dev.auriya.app.data.RootShell
+import dev.auriya.app.data.UiDropboxStore
 import dev.auriya.app.data.stats.BenchmarkRecorder
 import dev.auriya.app.data.stats.BenchmarkSession
 import dev.auriya.app.data.stats.Stats
 import dev.auriya.app.data.stats.StatsParser
 import dev.auriya.app.service.AuriyaTileService
 import dev.auriya.app.service.OverlayService
+import dev.auriya.app.util.ExitInfoCollector
+import dev.auriya.app.util.VersionSkewChecker
 import dev.auriya.shared.config.ConfigPaths
 import dev.auriya.shared.config.TomlParser
 import dev.auriya.shared.model.*
@@ -62,6 +65,7 @@ data class SystemInfo(
     val daemonStatus: String = "stopped",
     val pid: String? = null,
     val ram: String = "-",
+    val versionSkewWarning: String? = null,
 )
 
 class UiViewModel(
@@ -295,6 +299,9 @@ class UiViewModel(
                 loadSupportedRefreshRates()
             }
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            ExitInfoCollector.collectSinceLastRun(getApplication())
+        }
         startMonitoring()
     }
 
@@ -505,6 +512,24 @@ class UiViewModel(
             } ?: "-"
 
             val daemonVersion = stats.daemon?.version?.ifEmpty { null } ?: _systemInfo.value.version
+            val protocolVersion = stats.daemon?.protocol_version ?: VersionSkewChecker.EXPECTED_PROTOCOL_VERSION
+            val rawDaemonVer = stats.daemon?.version?.takeIf { it.isNotBlank() }
+            val versionSkew =
+                rawDaemonVer?.let { ver ->
+                    VersionSkewChecker.detectSkew(
+                        appVersion = appVersionName,
+                        daemonVersion = ver,
+                        protocolVersion = protocolVersion,
+                    )
+                }
+            if (versionSkew != null) {
+                UiDropboxStore.forApp(getApplication()).emit(
+                    tag = "VERSION_SKEW",
+                    body = "Tag: VERSION_SKEW\nSource: StatsPoll\nDetail: $versionSkew\n",
+                    cooldownKey = "skew:$rawDaemonVer:$protocolVersion",
+                    cooldownMs = 300_000L,
+                )
+            }
             val daemonCommit = stats.daemon?.commit?.ifEmpty { null } ?: _systemInfo.value.commit
             val daemonArch = stats.daemon?.arch?.ifEmpty { null } ?: _systemInfo.value.arch
             val modTime = stats.daemon?.mod_updated_secs
@@ -532,6 +557,7 @@ class UiViewModel(
                     pid = pid,
                     daemonStatus = "working",
                     ram = ram,
+                    versionSkewWarning = versionSkew,
                 )
             if (pendingProfile == null) {
                 _currentProfile.value = stats.session.profile.lowercase()
@@ -706,13 +732,19 @@ class UiViewModel(
         }
     }
 
+    private val uiDropboxDir = UiDropboxStore.defaultDir(application)
+
+    private val appVersionName: String by lazy {
+        VersionSkewChecker.readAppVersion(getApplication())
+    }
+
     fun exportLogs() {
         if (_isExportingLogs.value) return
         _isExportingLogs.value = true
         viewModelScope.launch(Dispatchers.IO) {
             val result =
                 try {
-                    LogExporter.export()
+                    LogExporter.export(uiDropboxDir)
                 } finally {
                     _isExportingLogs.value = false
                 }

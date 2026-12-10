@@ -3,6 +3,7 @@ package dev.auriya.app.data
 import dev.auriya.shared.config.ConfigPaths
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -47,6 +48,26 @@ private object RootLogSource : LogSource {
 }
 
 /**
+ * Sanitizes secrets, tokens, emails, and device identifiers before sharing logs publicly.
+ */
+internal object LogRedactor {
+    private val BEARER_REGEX = Regex("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+")
+    private val KV_SECRET_REGEX =
+        Regex("(?i)\\b(access_token|refresh_token|token|secret|cookie|password|imei|serialno|ro\\.serialno|ro\\.boot\\.serialno)\\b([:=\\s]+)([^\\s,;\"'\\]]+)")
+    private val EMAIL_REGEX = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+
+    fun redact(text: String): String {
+        var out = BEARER_REGEX.replace(text, "Bearer [REDACTED]")
+        out =
+            KV_SECRET_REGEX.replace(out) { match ->
+                "${match.groupValues[1]}${match.groupValues[2]}[REDACTED]"
+            }
+        out = EMAIL_REGEX.replace(out, "[REDACTED_EMAIL]")
+        return out
+    }
+}
+
+/**
  * Collects Auriya, KernelSU/KernelSU-Next, kernel, Android crash/system, and
  * hardware diagnostics directly via libsu file APIs and writes a POSIX ustar
  * gzipped archive to [ARCHIVE_PATH].
@@ -63,22 +84,24 @@ object LogExporter {
             RegexOption.IGNORE_CASE,
         )
     private val WINDOW_FILTER_REGEX = Regex("mCurrentFocus|mFocusedApp|DisplayFrames")
-    private val PLATFORM_GPU_REGEX = Regex("gpu|mali|sgpu|exynos", RegexOption.IGNORE_CASE)
+    private val PLATFORM_GPU_REGEX = Regex("gpu|mali|sgpu|exynos|pvr|ged|fpsgo", RegexOption.IGNORE_CASE)
 
-    fun export(): Result<String> = exportTo(RootLogSource, ARCHIVE_PATH)
+    fun export(uiDropboxDir: File? = null): Result<String> =
+        exportTo(RootLogSource, ARCHIVE_PATH, uiDropboxDir)
 
     internal fun exportTo(
         source: LogSource,
         outputPath: String,
+        uiDropboxDir: File? = null,
     ): Result<String> =
         runCatching {
             TarGzWriter(source.openOutputStream(outputPath)).use { writer ->
                 collectManifest(writer, source)
-                collectAuriya(writer, source)
+                val hwDump = collectAuriya(writer, source, uiDropboxDir)
                 val dmesg = collectKernel(writer, source)
                 collectKernelSu(writer, source, dmesg)
                 collectAndroidSystem(writer, source)
-                collectHardwareMap(writer, source)
+                collectHardwareMap(writer, source, hwDump)
             }
             outputPath
         }
@@ -103,7 +126,8 @@ object LogExporter {
     private fun collectAuriya(
         writer: TarGzWriter,
         source: LogSource,
-    ) {
+        uiDropboxDir: File?,
+    ): String? {
         source.readBytes("/data/adb/auriya/daemon.log")?.let { bytes ->
             writer.addBytes("auriya.log", bytes)
         }
@@ -114,6 +138,11 @@ object LogExporter {
 
         copyFile(source, writer, "/data/adb/auriya/crash.log", "auriya/crash.log")
         copyFile(source, writer, "/data/adb/auriya/boot_error.log", "auriya/boot_error.log")
+        copyFile(source, writer, "/data/adb/auriya/alive.marker", "auriya/alive.marker")
+        copyFile(source, writer, "/data/adb/auriya/signal.marker", "auriya/signal.marker")
+        copyRecentFiles(source, writer, "/data/adb/auriya/dropbox", "auriya/dropbox", limit = 10)
+        copyLocalDirFiles(writer, uiDropboxDir, "auriya/ui_dropbox", limit = 10)
+
         copyFile(source, writer, ConfigPaths.SETTINGS_FILE, "auriya/settings.toml")
         copyFile(source, writer, ConfigPaths.GAMELIST_FILE, "auriya/gamelist.toml")
         copyFile(source, writer, "/data/adb/modules/auriya/module.prop", "auriya/module.prop")
@@ -123,11 +152,19 @@ object LogExporter {
             "info" to "auriya/auriyactl_info.txt",
             "status" to "auriya/auriyactl_status.txt",
             "get-pid" to "auriya/auriyactl_pid.txt",
+            "doctor" to "auriya/auriyactl_doctor.txt",
+            "binder probe" to "auriya/auriyactl_binder_probe.txt",
+            "binder display" to "auriya/auriyactl_binder_display.txt",
+            "binder thermal" to "auriya/auriyactl_binder_thermal.txt",
+            "walt status" to "auriya/auriyactl_walt.txt",
+            "fg" to "auriya/auriyactl_fg.txt",
+            "thermal" to "auriya/auriyactl_thermal.txt",
         ).forEach { (subCmd, targetPath) ->
             source.runCommand("$ctl $subCmd")?.let { output ->
                 writer.addText(targetPath, output)
             }
         }
+        return source.runCommand("$ctl doctor --hw-dump")
     }
 
     private fun collectKernel(
@@ -155,7 +192,7 @@ object LogExporter {
         source: LogSource,
         dmesg: String,
     ) {
-        copyRecentFiles(source, writer, "/data/adb/ksu/log", "kernelsu/logs", limit = 6)
+        copyRecentRedactedTextOrBinary(source, writer, "/data/adb/ksu/log", "kernelsu/logs", limit = 6)
         copyFile(source, writer, "/data/adb/ksu/preinit_status", "kernelsu/preinit_status")
 
         val ksuDmesg =
@@ -209,12 +246,16 @@ object LogExporter {
         source: LogSource,
     ) {
         source.runCommand("logcat -b system,events,crash -d -t 3000")?.let { output ->
-            writer.addText("android/logcat_system_events_crash.log", output)
+            writer.addText("android/logcat_system_events_crash.log", LogRedactor.redact(output))
+        }
+
+        source.runCommand("service list")?.let { services ->
+            writer.addText("android/service_list.txt", services)
         }
 
         copyRecentFiles(source, writer, "/data/tombstones", "android/tombstones", limit = 3)
         copyRecentFiles(source, writer, "/data/anr", "android/anr", limit = 3)
-        copyRecentFiles(source, writer, "/data/system/dropbox", "android/dropbox", limit = 5)
+        copyRecentRedactedTextOrBinary(source, writer, "/data/system/dropbox", "android/dropbox", limit = 5)
         copyRecentFiles(source, writer, "/data/misc/logd", "android/logd_persist", limit = 3)
 
         val windowDisplays = source.runCommand("dumpsys window displays").orEmpty()
@@ -252,6 +293,7 @@ object LogExporter {
     private fun collectHardwareMap(
         writer: TarGzWriter,
         source: LogSource,
+        hwDumpFromDaemon: String?,
     ) {
         source.runCommand("getprop")?.let { props ->
             val filtered =
@@ -264,7 +306,50 @@ object LogExporter {
 
         val sysfsMap =
             buildString {
+                appendLine("=== device-tree & cpuinfo ===")
+                readText(source, "/proc/device-tree/model")?.replace("\u0000", " ")?.let {
+                    appendLine("dt_model=$it")
+                }
+                readText(source, "/proc/device-tree/compatible")?.replace("\u0000", " ")?.let {
+                    appendLine("dt_compatible=$it")
+                }
+                readText(source, "/proc/cpuinfo")
+                    ?.lineSequence()
+                    ?.filter {
+                        it.startsWith("Hardware") ||
+                            it.startsWith("CPU implementer") ||
+                            it.startsWith("CPU part")
+                    }
+                    ?.take(6)
+                    ?.forEach { appendLine(it) }
+
+                appendLine("=== cpufreq policies ===")
+                source
+                    .listEntries("/sys/devices/system/cpu/cpufreq")
+                    .filter { it.name.startsWith("policy") }
+                    .sortedBy { it.name }
+                    .forEach { pol ->
+                        val cpus = readText(source, "${pol.path}/related_cpus").orEmpty()
+                        val drv = readText(source, "${pol.path}/scaling_driver").orEmpty()
+                        val gov = readText(source, "${pol.path}/scaling_governor").orEmpty()
+                        val govs = readText(source, "${pol.path}/scaling_available_governors").orEmpty()
+                        val freqs = readText(source, "${pol.path}/scaling_available_frequencies").orEmpty()
+                        appendLine("${pol.name}: cpus=[$cpus] driver=$drv gov=$gov avail=[$govs] freqs=[$freqs]")
+                    }
+
                 appendSection("devfreq", source.listEntries("/sys/class/devfreq").map { it.name })
+                source
+                    .listEntries("/sys/class/devfreq")
+                    .filter { PLATFORM_GPU_REGEX.containsMatchIn(it.name) }
+                    .forEach { df ->
+                        val cur = readText(source, "${df.path}/cur_freq").orEmpty()
+                        val minF = readText(source, "${df.path}/min_freq").orEmpty()
+                        val maxF = readText(source, "${df.path}/max_freq").orEmpty()
+                        val gov = readText(source, "${df.path}/governor").orEmpty()
+                        val avail = readText(source, "${df.path}/available_frequencies").orEmpty()
+                        appendLine("  ${df.name}: gov=$gov cur=$cur range=$minF..$maxF avail=[$avail]")
+                    }
+
                 appendSection(
                     "platform gpu",
                     source
@@ -273,8 +358,18 @@ object LogExporter {
                         .filter { PLATFORM_GPU_REGEX.containsMatchIn(it) },
                 )
                 appendSection("kernel gpu", source.listEntries("/sys/kernel/gpu").map { it.name })
+                readText(source, "/sys/kernel/gpu/gpu_available_frequencies")?.let {
+                    appendLine("  gpu_available_frequencies=$it")
+                }
+                readText(source, "/sys/kernel/gpu/gpu_clock")?.let {
+                    appendLine("  gpu_clock=$it")
+                }
                 appendSection("kgsl", source.listEntries("/sys/class/kgsl/kgsl-3d0").map { it.name })
+                readText(source, "/sys/class/kgsl/kgsl-3d0/gpu_available_frequencies")?.let {
+                    appendLine("  kgsl_freqs=$it")
+                }
                 appendSection("drm", source.listEntries("/sys/class/drm").map { it.name })
+                appendSection("backlight", source.listEntries("/sys/class/backlight").map { it.name })
 
                 appendLine("=== thermal ===")
                 source
@@ -282,13 +377,11 @@ object LogExporter {
                     .filter { it.name.startsWith("thermal_zone") }
                     .sortedBy { it.name }
                     .forEach { zone ->
-                        val type =
-                            source
-                                .readBytes("${zone.path}/type", maxBytes = 1024)
-                                ?.toString(Charsets.UTF_8)
-                                ?.trim()
+                        val type = readText(source, "${zone.path}/type")
                         if (!type.isNullOrEmpty()) {
-                            appendLine("${zone.path}: $type")
+                            val temp = readText(source, "${zone.path}/temp").orEmpty()
+                            val policy = readText(source, "${zone.path}/policy").orEmpty()
+                            appendLine("${zone.path}: $type (temp=$temp policy=$policy)")
                         }
                     }
 
@@ -301,19 +394,86 @@ object LogExporter {
                     source.listEntries("/sys/fs/cgroup/top-app").map { it.name },
                 )
 
-                appendLine("=== bpf ===")
+                appendLine("=== bpf & kernel config ===")
                 source
                     .runCommand("mount")
                     ?.lineSequence()
-                    ?.filter { it.contains("bpf") }
+                    ?.filter { it.contains("bpf") || it.contains("tracefs") }
                     ?.forEach { appendLine(it) }
-                source
-                    .readBytes("/proc/sys/net/core/bpf_jit_enable", maxBytes = 64)
-                    ?.toString(Charsets.UTF_8)
-                    ?.trim()
+                readText(source, "/proc/sys/net/core/bpf_jit_enable", maxBytes = 64)
                     ?.let { appendLine("bpf_jit_enable=$it") }
+                appendLine("btf_vmlinux_exists=${source.exists("/sys/kernel/btf/vmlinux")}")
+                source
+                    .runCommand("zcat /proc/config.gz 2>/dev/null | grep -E 'CONFIG_(BPF|UPROBE|BTF|WALT|UCLAMP)'")
+                    ?.let { cfg ->
+                        appendLine("=== kernel config flags ===")
+                        appendLine(cfg)
+                    }
             }
         writer.addText("hardware/sysfs_map.txt", sysfsMap)
+
+        val summaryText =
+            buildString {
+                if (!hwDumpFromDaemon.isNullOrBlank()) {
+                    appendLine(hwDumpFromDaemon.trimEnd())
+                    appendLine()
+                }
+                append(sysfsMap)
+            }
+        writer.addText("hardware/summary.txt", summaryText)
+    }
+
+    private fun readText(
+        source: LogSource,
+        path: String,
+        maxBytes: Int = 4096,
+    ): String? =
+        source
+            .readBytes(path, maxBytes = maxBytes)
+            ?.toString(Charsets.UTF_8)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    private fun copyLocalDirFiles(
+        writer: TarGzWriter,
+        dir: File?,
+        archiveDir: String,
+        limit: Int,
+    ) {
+        if (dir == null || !dir.isDirectory) return
+        val files = dir.listFiles { f -> f.isFile } ?: return
+        files
+            .sortedByDescending { it.name }
+            .take(limit)
+            .forEach { file ->
+                runCatching { file.readBytes() }.getOrNull()?.let { bytes ->
+                    writer.addBytes("$archiveDir/${file.name}", bytes)
+                }
+            }
+    }
+
+    private fun copyRecentRedactedTextOrBinary(
+        source: LogSource,
+        writer: TarGzWriter,
+        dirPath: String,
+        archiveDir: String,
+        limit: Int,
+    ) {
+        source
+            .listEntries(dirPath)
+            .filter { !it.isDirectory }
+            .sortedByDescending { it.lastModified }
+            .take(limit)
+            .forEach { entry ->
+                val bytes = source.readBytes(entry.path) ?: return@forEach
+                val target = "$archiveDir/${entry.name}"
+                if (entry.name.endsWith(".txt") || entry.name.endsWith(".log")) {
+                    val redacted = LogRedactor.redact(bytes.toString(Charsets.UTF_8))
+                    writer.addText(target, redacted)
+                } else {
+                    writer.addBytes(target, bytes)
+                }
+            }
     }
 
     private fun StringBuilder.appendSection(

@@ -57,6 +57,7 @@ data class WaltInfo(
 @Immutable
 data class DaemonInfo(
     val version: String = "",
+    val protocol_version: Int = 1,
     val pid: Long = 0L,
     val rss_mb: Float = 0f,
     val uptime_secs: Long = 0L,
@@ -430,6 +431,7 @@ object StatsParser {
                 if (daemonObj != null) {
                     DaemonInfo(
                         version = daemonObj.optString("version", ""),
+                        protocol_version = daemonObj.optInt("protocol_version", 1),
                         pid = daemonObj.optLong("pid", 0L),
                         rss_mb = daemonObj.optDouble("rss_mb", 0.0).toFloat(),
                         uptime_secs = daemonObj.optLong("uptime_secs", 0L),

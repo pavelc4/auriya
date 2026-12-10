@@ -35,6 +35,7 @@ import dev.auriya.app.ui.components.rememberAuriyaHaptics
 import dev.auriya.app.ui.navigation.AuriyaNavigation
 import dev.auriya.app.ui.theme.AuriyaTheme
 import dev.auriya.app.util.LocaleHelper
+import dev.auriya.app.util.UiWatchdog
 import dev.auriya.app.viewmodel.ThemeViewModel
 import dev.auriya.app.viewmodel.UiViewModel
 
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
     // Observable configuration state to trigger instant Compose recomposition on system QS toggle
     private var configurationState by mutableStateOf(Configuration())
     private var systemScaleObserver: ContentObserver? = null
+    private val uiWatchdog: UiWatchdog by lazy { UiWatchdog.create(applicationContext) }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrapContext(newBase))
@@ -114,10 +116,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.setActive(true)
+        uiWatchdog.startWhenForeground()
     }
 
     override fun onStop() {
         super.onStop()
+        uiWatchdog.stopWhenBackground()
         viewModel.setActive(false)
     }
 

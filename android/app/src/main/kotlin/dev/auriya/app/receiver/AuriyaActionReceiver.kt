@@ -4,10 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import dev.auriya.app.data.UiDropboxStore
 import dev.auriya.app.data.stats.AutoRecordPrefs
 import dev.auriya.app.data.stats.BenchmarkRecorder
 import dev.auriya.app.discord.DiscordAuthManager
 import dev.auriya.app.service.DiscordPresenceService
+import dev.auriya.app.util.VersionSkewChecker
 
 class AuriyaActionReceiver : BroadcastReceiver() {
     override fun onReceive(
@@ -19,6 +21,22 @@ class AuriyaActionReceiver : BroadcastReceiver() {
                 val pkg = intent.getStringExtra("pkg") ?: return
                 val mode = intent.getStringExtra("mode") ?: "Performance"
                 val message = intent.getStringExtra("message") ?: "$pkg: $mode"
+                val sessionId = intent.getStringExtra("session_id")
+                val daemonVersion = intent.getStringExtra("daemon_version")
+
+                if (!daemonVersion.isNullOrBlank()) {
+                    val appVersion = VersionSkewChecker.readAppVersion(context)
+                    VersionSkewChecker
+                        .detectSkew(appVersion, daemonVersion, VersionSkewChecker.EXPECTED_PROTOCOL_VERSION)
+                        ?.let { skew ->
+                            UiDropboxStore.forApp(context).emit(
+                                tag = "VERSION_SKEW",
+                                body = "Tag: VERSION_SKEW\nSource: ACTION_GAME_ENTER\nSessionId: ${sessionId ?: "none"}\nDetail: $skew\n",
+                                cooldownKey = "skew:$daemonVersion",
+                                cooldownMs = 300_000L,
+                            )
+                        }
+                }
 
                 // 1. Show Toast
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
