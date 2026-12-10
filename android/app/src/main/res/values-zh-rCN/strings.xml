@@ -245,7 +245,7 @@
     <string name="record_metrics_header">性能指标</string>
     <string name="record_avg_frame_rate">平均帧率</string>
     <string name="record_low1pct_stability">1%% Low 稳定性</string>
-    <string name="record_stat_low01">0.1%% Low</string>
+    <string name="record_stat_low01" formatted="false">0.1% Low</string>
     <string name="record_stat_pacing">帧节奏 (σ)</string>
     <string name="record_stat_duration">时长</string>
     <!--  Record: telemetry cards (extra)  -->

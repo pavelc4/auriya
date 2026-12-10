@@ -18,7 +18,7 @@ object TomlParser {
         var fasEnabled = true
         var fasDefaultMode = "balance"
         var fasThermalThreshold = 90.0
-        var fasPollIntervalMs = 300L
+        var fasPollIntervalMs = 100L
         var fasTargetFps = 60
 
         var dgEnabled = true

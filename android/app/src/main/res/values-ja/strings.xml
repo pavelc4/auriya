@@ -245,7 +245,7 @@
     <string name="record_metrics_header">PERFORMANCE METRICS</string>
     <string name="record_avg_frame_rate">Average Frame Rate</string>
     <string name="record_low1pct_stability">1% Low Stability</string>
-    <string name="record_stat_low01">0.1%% Low</string>
+    <string name="record_stat_low01" formatted="false">0.1% Low</string>
     <string name="record_stat_pacing">Pacing (σ)</string>
     <string name="record_stat_duration">Duration</string>
     <!--  Record: telemetry cards (extra)  -->
