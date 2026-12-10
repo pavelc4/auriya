@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use tracing::{debug, info, warn};
 
 use crate::core::scaling::walt::{
-    ClusterSpec, WaltCalculatedTuning, WaltCalculator, WaltCard, WaltProfileMode,
+    ClusterSpec, WaltCalculatedTuning, WaltCalculator, WaltCard, WaltProfileMode, join_u32_space,
 };
 
 const WALT_SYSFS_DIR: &str = "/proc/sys/walt";
@@ -100,37 +100,47 @@ pub fn detect_cluster_specs() -> Vec<ClusterSpec> {
     }
 }
 
+fn read_walt_opt(dir: &Path, name: &str) -> Option<String> {
+    fs::read_to_string(dir.join(name))
+        .ok()
+        .map(|s| s.trim().to_owned())
+}
+
+fn parse_walt_u32_list(dir: &Path, name: &str) -> Vec<u32> {
+    fs::read_to_string(dir.join(name))
+        .map(|s| {
+            s.split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn write_walt_int(filename: &str, val: u64) {
+    use core::fmt::Write as _;
+    let mut buf = crate::core::logger::StackWriter::<32>::new();
+    let _ = write!(buf, "{val}");
+    if let Ok(s) = core::str::from_utf8(buf.as_bytes())
+        && let Err(e) = write_walt_file(filename, s)
+    {
+        warn!("Failed to write {filename}: {e}");
+    }
+}
+
 fn backup_stock_if_needed(state: &mut WaltState) {
-    match (state.stock_backup.is_some(), is_walt_supported()) {
-        (true, _) | (_, false) => return,
-        (false, true) => {}
+    if state.stock_backup.is_some() || !is_walt_supported() {
+        return;
     }
 
     let dir = Path::new(WALT_SYSFS_DIR);
     let backup = WaltStockBackup {
-        upmigrate: fs::read_to_string(dir.join("sched_upmigrate"))
-            .ok()
-            .map(|s| s.trim().to_string()),
-        downmigrate: fs::read_to_string(dir.join("sched_downmigrate"))
-            .ok()
-            .map(|s| s.trim().to_string()),
-        group_upmigrate: fs::read_to_string(dir.join("sched_group_upmigrate"))
-            .ok()
-            .map(|s| s.trim().to_string()),
-        group_downmigrate: fs::read_to_string(dir.join("sched_group_downmigrate"))
-            .ok()
-            .map(|s| s.trim().to_string()),
-        window_stats_policy: fs::read_to_string(dir.join("sched_window_stats_policy"))
-            .ok()
-            .map(|s| s.trim().to_string()),
-        ravg_window: fs::read_to_string(dir.join("sched_ravg_window"))
-            .ok()
-            .map(|s| s.trim().to_string()),
-        coloc_busy_hysteresis: fs::read_to_string(
-            dir.join("sched_coloc_busy_hysteresis_enable_cpus"),
-        )
-        .ok()
-        .map(|s| s.trim().to_string()),
+        upmigrate: read_walt_opt(dir, "sched_upmigrate"),
+        downmigrate: read_walt_opt(dir, "sched_downmigrate"),
+        group_upmigrate: read_walt_opt(dir, "sched_group_upmigrate"),
+        group_downmigrate: read_walt_opt(dir, "sched_group_downmigrate"),
+        window_stats_policy: read_walt_opt(dir, "sched_window_stats_policy"),
+        ravg_window: read_walt_opt(dir, "sched_ravg_window"),
+        coloc_busy_hysteresis: read_walt_opt(dir, "sched_coloc_busy_hysteresis_enable_cpus"),
     };
 
     debug!("Captured WALT stock settings: {:?}", backup);
@@ -146,134 +156,125 @@ fn write_walt_file(filename: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+fn write_walt_logged(filename: &str, value: &str) {
+    if let Err(e) = write_walt_file(filename, value) {
+        warn!("Failed to write {filename}: {e}");
+    }
+}
+
 fn write_migration_pair(up_file: &str, up_val: &str, down_file: &str, down_val: &str) {
     // Qualcomm WALT enforces upmigrate >= downmigrate at all times.
-    // When lowering thresholds, downmigrate must be written first.
-    // When raising thresholds, upmigrate must be written first.
+    // Lower downmigrate first; if that fails (raising thresholds), raise upmigrate first.
     if write_walt_file(down_file, down_val).is_ok() {
-        if let Err(e) = write_walt_file(up_file, up_val) {
-            warn!("Failed to write {}: {}", up_file, e);
-        }
-    } else {
-        if let Err(e) = write_walt_file(up_file, up_val) {
-            warn!("Failed to write {}: {}", up_file, e);
-        }
-        if let Err(e) = write_walt_file(down_file, down_val) {
-            warn!("Failed to write {}: {}", down_file, e);
-        }
+        write_walt_logged(up_file, up_val);
+        return;
     }
+    write_walt_logged(up_file, up_val);
+    write_walt_logged(down_file, down_val);
+}
+
+fn format_u32_buf(buf: &mut crate::core::logger::StackWriter<24>, val: u32) -> &str {
+    use core::fmt::Write as _;
+    buf.clear();
+    let _ = write!(buf, "{val}");
+    core::str::from_utf8(buf.as_bytes()).unwrap_or("0")
 }
 
 fn apply_mode_internal(state: &mut WaltState, mode: WaltProfileMode) -> Result<()> {
-    match state.enabled {
-        false => {
-            debug!("WALT tuning disabled by user configuration");
-            Ok(())
-        }
-        true => {
-            backup_stock_if_needed(state);
-
-            let tuning = match (state.auto_tune, state.current_tuning.as_ref()) {
-                (true, _) => WaltCalculator::calculate_tuning(&state.clusters, mode),
-                (false, Some(t)) => t.clone(),
-                (false, None) => WaltCalculator::calculate_tuning(&state.clusters, mode),
-            };
-
-            write_migration_pair(
-                "sched_upmigrate",
-                &tuning.upmigrate_str(),
-                "sched_downmigrate",
-                &tuning.downmigrate_str(),
-            );
-            write_migration_pair(
-                "sched_group_upmigrate",
-                &tuning.group_upmigrate.to_string(),
-                "sched_group_downmigrate",
-                &tuning.group_downmigrate.to_string(),
-            );
-
-            if let Err(e) = write_walt_file(
-                "sched_window_stats_policy",
-                &tuning.window_stats_policy.to_string(),
-            ) {
-                warn!("Failed to write sched_window_stats_policy: {}", e);
-            }
-            if let Err(e) = write_walt_file("sched_ravg_window", &tuning.ravg_window.to_string()) {
-                warn!("Failed to write sched_ravg_window: {}", e);
-            }
-            if let Err(e) = write_walt_file(
-                "sched_coloc_busy_hysteresis_enable_cpus",
-                &tuning.coloc_busy_hysteresis_enable_cpus.to_string(),
-            ) {
-                warn!(
-                    "Failed to write sched_coloc_busy_hysteresis_enable_cpus: {}",
-                    e
-                );
-            }
-
-            info!(
-                "Applied WALT tuning (mode={}, upmigrate={}, downmigrate={}, window_policy={})",
-                mode.as_str(),
-                tuning.upmigrate_str(),
-                tuning.downmigrate_str(),
-                tuning.window_stats_policy
-            );
-
-            state.current_mode = mode;
-            state.current_tuning = Some(tuning);
-            state.active = true;
-
-            Ok(())
-        }
+    if !state.enabled {
+        debug!("WALT tuning disabled by user configuration");
+        return Ok(());
     }
+    backup_stock_if_needed(state);
+
+    let tuning = match (state.auto_tune, state.current_tuning.as_ref()) {
+        (false, Some(t)) => t.clone(),
+        _ => WaltCalculator::calculate_tuning(&state.clusters, mode),
+    };
+
+    let up_str = tuning.upmigrate_str();
+    let down_str = tuning.downmigrate_str();
+    write_migration_pair("sched_upmigrate", &up_str, "sched_downmigrate", &down_str);
+
+    let mut gu_buf = crate::core::logger::StackWriter::<24>::new();
+    let mut gd_buf = crate::core::logger::StackWriter::<24>::new();
+    write_migration_pair(
+        "sched_group_upmigrate",
+        format_u32_buf(&mut gu_buf, tuning.group_upmigrate),
+        "sched_group_downmigrate",
+        format_u32_buf(&mut gd_buf, tuning.group_downmigrate),
+    );
+
+    write_walt_int(
+        "sched_window_stats_policy",
+        tuning.window_stats_policy as u64,
+    );
+    write_walt_int("sched_ravg_window", tuning.ravg_window);
+    write_walt_int(
+        "sched_coloc_busy_hysteresis_enable_cpus",
+        tuning.coloc_busy_hysteresis_enable_cpus as u64,
+    );
+
+    info!(
+        "Applied WALT tuning (mode={}, upmigrate={}, downmigrate={}, window_policy={})",
+        mode.as_str(),
+        up_str,
+        down_str,
+        tuning.window_stats_policy
+    );
+
+    state.current_mode = mode;
+    state.current_tuning = Some(tuning);
+    state.active = true;
+
+    Ok(())
 }
 
 fn restore_stock_internal(state: &mut WaltState) -> Result<()> {
-    match state.stock_backup.as_ref() {
-        None => {
-            debug!("No WALT stock backup available to restore");
-            Ok(())
-        }
-        Some(backup) => {
-            if let (Some(u), Some(d)) = (&backup.upmigrate, &backup.downmigrate) {
-                write_migration_pair("sched_upmigrate", u, "sched_downmigrate", d);
-            }
-            if let (Some(gu), Some(gd)) = (&backup.group_upmigrate, &backup.group_downmigrate) {
-                write_migration_pair("sched_group_upmigrate", gu, "sched_group_downmigrate", gd);
-            }
-            if let Some(ref v) = backup.window_stats_policy {
-                let _ = write_walt_file("sched_window_stats_policy", v);
-            }
-            if let Some(ref v) = backup.ravg_window {
-                let _ = write_walt_file("sched_ravg_window", v);
-            }
-            if let Some(ref v) = backup.coloc_busy_hysteresis {
-                let _ = write_walt_file("sched_coloc_busy_hysteresis_enable_cpus", v);
-            }
+    let Some(backup) = state.stock_backup.as_ref() else {
+        debug!("No WALT stock backup available to restore");
+        return Ok(());
+    };
 
-            debug!("Restored WALT stock settings");
-            state.active = false;
-            state.current_mode = WaltProfileMode::Balance;
-
-            Ok(())
+    if let (Some(u), Some(d)) = (&backup.upmigrate, &backup.downmigrate) {
+        write_migration_pair("sched_upmigrate", u, "sched_downmigrate", d);
+    }
+    if let (Some(gu), Some(gd)) = (&backup.group_upmigrate, &backup.group_downmigrate) {
+        write_migration_pair("sched_group_upmigrate", gu, "sched_group_downmigrate", gd);
+    }
+    for (file, val_opt) in [
+        ("sched_window_stats_policy", &backup.window_stats_policy),
+        ("sched_ravg_window", &backup.ravg_window),
+        (
+            "sched_coloc_busy_hysteresis_enable_cpus",
+            &backup.coloc_busy_hysteresis,
+        ),
+    ] {
+        if let Some(val) = val_opt {
+            let _ = write_walt_file(file, val);
         }
     }
+
+    debug!("Restored WALT stock settings");
+    state.active = false;
+    state.current_mode = WaltProfileMode::Balance;
+    Ok(())
 }
 
 /// Apply calculated WALT tunables for the requested profile mode.
 pub fn apply_mode(mode: WaltProfileMode) -> Result<()> {
-    match is_walt_supported() {
-        false => Ok(()),
-        true => with_walt(|state| apply_mode_internal(state, mode)),
+    if !is_walt_supported() {
+        return Ok(());
     }
+    with_walt(|state| apply_mode_internal(state, mode))
 }
 
 /// Restore original stock WALT tunables.
 pub fn restore_stock() -> Result<()> {
-    match is_walt_supported() {
-        false => Ok(()),
-        true => with_walt(restore_stock_internal),
+    if !is_walt_supported() {
+        return Ok(());
     }
+    with_walt(restore_stock_internal)
 }
 
 /// Convenience hook for gaming performance profile.
@@ -342,113 +343,94 @@ pub fn set_auto_tune(auto_tune: bool) -> String {
     })
 }
 
+struct SysfsWaltSnapshot {
+    upmigrate: Vec<u32>,
+    downmigrate: Vec<u32>,
+    group_upmigrate: Option<u32>,
+    group_downmigrate: Option<u32>,
+    window_policy: Option<u32>,
+    ravg_window_ms: Option<u32>,
+}
+
 /// Get telemetry snapshot card for WALT.
 pub fn get_status_card() -> WaltCard {
-    match is_walt_supported() {
-        false => WaltCard {
-            supported: false,
-            active: false,
-            auto_tune: false,
+    if !is_walt_supported() {
+        return WaltCard {
             mode: Cow::Borrowed("unsupported"),
-            upmigrate: Vec::new(),
-            downmigrate: Vec::new(),
-            group_upmigrate: None,
-            group_downmigrate: None,
-            window_policy: None,
-            ravg_window_ms: None,
-        },
-        true => with_walt(|state| {
-            let (up, down, grp_up, grp_down, policy, window_ms) =
-                match state.current_tuning.as_ref() {
-                    Some(t) => (
-                        t.upmigrate.clone(),
-                        t.downmigrate.clone(),
-                        Some(t.group_upmigrate),
-                        Some(t.group_downmigrate),
-                        Some(t.window_stats_policy),
-                        Some((t.ravg_window / 1_000_000) as u32),
-                    ),
-                    None => {
-                        let dir = Path::new(WALT_SYSFS_DIR);
-                        let up = match fs::read_to_string(dir.join("sched_upmigrate")) {
-                            Ok(s) => s
-                                .split_whitespace()
-                                .filter_map(|x| x.parse().ok())
-                                .collect(),
-                            Err(_) => Vec::new(),
-                        };
-                        let down = match fs::read_to_string(dir.join("sched_downmigrate")) {
-                            Ok(s) => s
-                                .split_whitespace()
-                                .filter_map(|x| x.parse().ok())
-                                .collect(),
-                            Err(_) => Vec::new(),
-                        };
-                        let grp_up = fs::read_to_string(dir.join("sched_group_upmigrate"))
-                            .ok()
-                            .and_then(|s| s.trim().parse().ok());
-                        let grp_down = fs::read_to_string(dir.join("sched_group_downmigrate"))
-                            .ok()
-                            .and_then(|s| s.trim().parse().ok());
-                        let policy = fs::read_to_string(dir.join("sched_window_stats_policy"))
-                            .ok()
-                            .and_then(|s| s.trim().parse().ok());
-                        let window_ms = fs::read_to_string(dir.join("sched_ravg_window"))
-                            .ok()
-                            .and_then(|s| s.trim().parse::<u64>().ok())
-                            .map(|ns| (ns / 1_000_000) as u32);
-                        (up, down, grp_up, grp_down, policy, window_ms)
-                    }
-                };
+            ..WaltCard::default()
+        };
+    }
 
-            WaltCard {
-                supported: true,
-                active: state.active,
-                auto_tune: state.auto_tune,
-                mode: Cow::Borrowed(state.current_mode.as_str()),
-                upmigrate: up,
-                downmigrate: down,
-                group_upmigrate: grp_up,
-                group_downmigrate: grp_down,
-                window_policy: policy,
-                ravg_window_ms: window_ms,
-            }
-        }),
+    with_walt(|state| {
+        let snap = match state.current_tuning.as_ref() {
+            Some(t) => SysfsWaltSnapshot {
+                upmigrate: t.upmigrate.clone(),
+                downmigrate: t.downmigrate.clone(),
+                group_upmigrate: Some(t.group_upmigrate),
+                group_downmigrate: Some(t.group_downmigrate),
+                window_policy: Some(t.window_stats_policy),
+                ravg_window_ms: Some((t.ravg_window / 1_000_000) as u32),
+            },
+            None => read_sysfs_walt_snapshot(),
+        };
+
+        WaltCard {
+            supported: true,
+            active: state.active,
+            auto_tune: state.auto_tune,
+            mode: Cow::Borrowed(state.current_mode.as_str()),
+            upmigrate: snap.upmigrate,
+            downmigrate: snap.downmigrate,
+            group_upmigrate: snap.group_upmigrate,
+            group_downmigrate: snap.group_downmigrate,
+            window_policy: snap.window_policy,
+            ravg_window_ms: snap.ravg_window_ms,
+        }
+    })
+}
+
+fn read_sysfs_walt_snapshot() -> SysfsWaltSnapshot {
+    let dir = Path::new(WALT_SYSFS_DIR);
+    let upmigrate = parse_walt_u32_list(dir, "sched_upmigrate");
+    let downmigrate = parse_walt_u32_list(dir, "sched_downmigrate");
+    let group_upmigrate = read_walt_opt(dir, "sched_group_upmigrate").and_then(|s| s.parse().ok());
+    let group_downmigrate =
+        read_walt_opt(dir, "sched_group_downmigrate").and_then(|s| s.parse().ok());
+    let window_policy =
+        read_walt_opt(dir, "sched_window_stats_policy").and_then(|s| s.parse().ok());
+    let ravg_window_ms = read_walt_opt(dir, "sched_ravg_window")
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|ns| (ns / 1_000_000) as u32);
+    SysfsWaltSnapshot {
+        upmigrate,
+        downmigrate,
+        group_upmigrate,
+        group_downmigrate,
+        window_policy,
+        ravg_window_ms,
     }
 }
 
 /// Format human-readable status for CLI.
 pub fn get_status_summary() -> String {
     let card = get_status_card();
-    match card.supported {
-        false => "WALT: Unsupported (not a Qualcomm WALT kernel)".to_string(),
-        true => {
-            let up = card
-                .upmigrate
-                .iter()
-                .map(|v| v.to_string())
-                .collect::<Vec<_>>()
-                .join(" ");
-            let down = card
-                .downmigrate
-                .iter()
-                .map(|v| v.to_string())
-                .collect::<Vec<_>>()
-                .join(" ");
-
-            format!(
-                "WALT Status:\n  Supported: {}\n  Active: {}\n  Auto-tune: {}\n  Mode: {}\n  Upmigrate: [{}]\n  Downmigrate: [{}]\n  Group Upmigrate: {:?}\n  Group Downmigrate: {:?}\n  Window Policy: {:?}\n  RAVG Window: {:?} ms",
-                card.supported,
-                card.active,
-                card.auto_tune,
-                card.mode,
-                up,
-                down,
-                card.group_upmigrate,
-                card.group_downmigrate,
-                card.window_policy,
-                card.ravg_window_ms
-            )
-        }
+    if !card.supported {
+        return "WALT: Unsupported (not a Qualcomm WALT kernel)".to_string();
     }
+
+    let up = join_u32_space(&card.upmigrate);
+    let down = join_u32_space(&card.downmigrate);
+    format!(
+        "WALT Status:\n  Supported: {}\n  Active: {}\n  Auto-tune: {}\n  Mode: {}\n  Upmigrate: [{}]\n  Downmigrate: [{}]\n  Group Upmigrate: {:?}\n  Group Downmigrate: {:?}\n  Window Policy: {:?}\n  RAVG Window: {:?} ms",
+        card.supported,
+        card.active,
+        card.auto_tune,
+        card.mode,
+        up,
+        down,
+        card.group_upmigrate,
+        card.group_downmigrate,
+        card.window_policy,
+        card.ravg_window_ms
+    )
 }

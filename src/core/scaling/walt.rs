@@ -56,21 +56,26 @@ pub struct WaltCalculatedTuning {
 impl WaltCalculatedTuning {
     /// Formats upmigrate values as space-delimited string for sysfs.
     pub fn upmigrate_str(&self) -> String {
-        self.upmigrate
-            .iter()
-            .map(|v| v.to_string())
-            .collect::<Vec<_>>()
-            .join(" ")
+        join_u32_space(&self.upmigrate)
     }
 
     /// Formats downmigrate values as space-delimited string for sysfs.
     pub fn downmigrate_str(&self) -> String {
-        self.downmigrate
-            .iter()
-            .map(|v| v.to_string())
-            .collect::<Vec<_>>()
-            .join(" ")
+        join_u32_space(&self.downmigrate)
     }
+}
+
+/// Format a slice of cluster threshold values into a single space-delimited string.
+pub fn join_u32_space(values: &[u32]) -> String {
+    use core::fmt::Write as _;
+    let mut out = String::with_capacity(values.len() * 4);
+    for (i, v) in values.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        let _ = write!(out, "{v}");
+    }
+    out
 }
 
 /// Telemetry card representing current WALT status and tunables for APIs and UI.
@@ -173,24 +178,25 @@ impl WaltCalculator {
     /// Formula 7: Co-location Bitmask (Sum of 2^c for Gold and Prime cores)
     /// Bitmask specifying which CPU cores participate in colocated task placement.
     pub fn coloc_cpus_mask(clusters: &[ClusterSpec]) -> u32 {
-        match clusters.len() {
-            0..=1 => 0,
-            _ => {
-                let mut sorted = clusters.to_vec();
-                sorted.sort_by_key(|c| c.capacity);
-
-                // Little cluster is sorted[0]; Gold and Prime are sorted[1..]
-                let mut mask: u32 = 0;
-                for cluster in &sorted[1..] {
-                    for &cpu_id in &cluster.cpu_ids {
-                        if cpu_id < 32 {
-                            mask |= 1 << cpu_id;
-                        }
-                    }
+        if clusters.len() <= 1 {
+            return 0;
+        }
+        let Some((little_idx, _)) = clusters.iter().enumerate().min_by_key(|(_, c)| c.capacity)
+        else {
+            return 0;
+        };
+        let mut mask: u32 = 0;
+        for (idx, cluster) in clusters.iter().enumerate() {
+            if idx == little_idx {
+                continue;
+            }
+            for &cpu_id in &cluster.cpu_ids {
+                if cpu_id < 32 {
+                    mask |= 1 << cpu_id;
                 }
-                mask
             }
         }
+        mask
     }
 
     /// Calculate optimal WALT tunables based on cluster specs and target profile mode.
@@ -198,157 +204,154 @@ impl WaltCalculator {
         clusters: &[ClusterSpec],
         mode: WaltProfileMode,
     ) -> WaltCalculatedTuning {
-        match clusters.len() {
-            0 => Self::fallback_tuning(mode),
-            _ => {
-                let mut sorted = clusters.to_vec();
-                sorted.sort_by_key(|c| c.capacity);
+        if clusters.is_empty() {
+            return Self::fallback_tuning(mode);
+        }
 
-                let coloc_mask = Self::coloc_cpus_mask(clusters);
+        let mut sorted: Vec<&ClusterSpec> = clusters.iter().collect();
+        sorted.sort_by_key(|c| c.capacity);
 
-                match sorted.len() {
-                    1 => {
-                        // Single cluster SoC: no inter-cluster migrations exist
-                        match mode {
-                            WaltProfileMode::Performance => WaltCalculatedTuning {
-                                upmigrate: vec![95],
-                                downmigrate: vec![80],
-                                group_upmigrate: 95,
-                                group_downmigrate: 80,
-                                window_stats_policy: 1, // Max
-                                ravg_window: 10_000_000,
-                                coloc_busy_hysteresis_enable_cpus: 0,
-                            },
-                            WaltProfileMode::Balance => WaltCalculatedTuning {
-                                upmigrate: vec![95],
-                                downmigrate: vec![85],
-                                group_upmigrate: 100,
-                                group_downmigrate: 85,
-                                window_stats_policy: 2, // Recent-Avg
-                                ravg_window: 20_000_000,
-                                coloc_busy_hysteresis_enable_cpus: 0,
-                            },
-                            WaltProfileMode::Powersave => WaltCalculatedTuning {
-                                upmigrate: vec![98],
-                                downmigrate: vec![90],
-                                group_upmigrate: 100,
-                                group_downmigrate: 90,
-                                window_stats_policy: 0, // Window-Avg
-                                ravg_window: 20_000_000,
-                                coloc_busy_hysteresis_enable_cpus: 0,
-                            },
-                        }
-                    }
-                    2 => {
-                        // Dual cluster SoC: Little -> Big
-                        let r01 = Self::capacity_ratio(sorted[0].capacity, sorted[1].capacity);
-                        match mode {
-                            WaltProfileMode::Performance => {
-                                // Formula 1 + Formula 6 with 15% hysteresis gap
-                                let up1 = ((r01 * 50.0 + 45.0).round() as u32).clamp(60, 75);
-                                let down1 = Self::hysteresis_gap(up1, 15);
-                                let group_up = up1 + 5;
-                                let group_down = Self::hysteresis_gap(group_up, 15);
-                                WaltCalculatedTuning {
-                                    upmigrate: vec![up1],
-                                    downmigrate: vec![down1],
-                                    group_upmigrate: group_up,
-                                    group_downmigrate: group_down,
-                                    window_stats_policy: 1,  // Max
-                                    ravg_window: 10_000_000, // 10ms window
-                                    coloc_busy_hysteresis_enable_cpus: coloc_mask,
-                                }
-                            }
-                            WaltProfileMode::Balance => {
-                                let up1 = 80;
-                                let down1 = Self::hysteresis_gap(up1, 15);
-                                WaltCalculatedTuning {
-                                    upmigrate: vec![up1],
-                                    downmigrate: vec![down1],
-                                    group_upmigrate: 85,
-                                    group_downmigrate: 70,
-                                    window_stats_policy: 2, // Recent-Avg
-                                    ravg_window: 20_000_000,
-                                    coloc_busy_hysteresis_enable_cpus: 0,
-                                }
-                            }
-                            WaltProfileMode::Powersave => {
-                                let up1 = 90;
-                                let down1 = Self::hysteresis_gap(up1, 15);
-                                WaltCalculatedTuning {
-                                    upmigrate: vec![up1],
-                                    downmigrate: vec![down1],
-                                    group_upmigrate: 95,
-                                    group_downmigrate: 80,
-                                    window_stats_policy: 0, // Window-Avg
-                                    ravg_window: 20_000_000,
-                                    coloc_busy_hysteresis_enable_cpus: 0,
-                                }
-                            }
-                        }
-                    }
-                    _ => {
-                        // Tri-cluster SoC: Little -> Gold -> Prime
-                        let r01 = Self::capacity_ratio(sorted[0].capacity, sorted[1].capacity);
-                        let r12 = Self::capacity_ratio(sorted[1].capacity, sorted[2].capacity);
+        let mut coloc_mask: u32 = 0;
+        for cluster in sorted.iter().skip(1) {
+            for &cpu_id in &cluster.cpu_ids {
+                if cpu_id < 32 {
+                    coloc_mask |= 1 << cpu_id;
+                }
+            }
+        }
 
-                        match mode {
-                            WaltProfileMode::Performance => {
-                                // Little -> Gold threshold based on capacity ratio
-                                let up1 = ((r01 * 60.0 + 45.0).round() as u32).clamp(60, 75);
-                                let down1 = Self::hysteresis_gap(up1, 15);
+        match sorted.len() {
+            1 => Self::tune_single_cluster(mode),
+            2 => Self::tune_dual_cluster(&sorted, mode, coloc_mask),
+            _ => Self::tune_multi_cluster(&sorted, mode, coloc_mask),
+        }
+    }
 
-                                // Gold -> Prime threshold based on capacity ratio
-                                let up2 = ((r12 * 50.0 + 40.0).round() as u32).clamp(75, 85);
-                                let down2 = Self::hysteresis_gap(up2, 15);
+    fn tune_single_cluster(mode: WaltProfileMode) -> WaltCalculatedTuning {
+        match mode {
+            WaltProfileMode::Performance => WaltCalculatedTuning {
+                upmigrate: vec![95],
+                downmigrate: vec![80],
+                group_upmigrate: 95,
+                group_downmigrate: 80,
+                window_stats_policy: 1,
+                ravg_window: 10_000_000,
+                coloc_busy_hysteresis_enable_cpus: 0,
+            },
+            WaltProfileMode::Balance => WaltCalculatedTuning {
+                upmigrate: vec![95],
+                downmigrate: vec![85],
+                group_upmigrate: 100,
+                group_downmigrate: 85,
+                window_stats_policy: 2,
+                ravg_window: 20_000_000,
+                coloc_busy_hysteresis_enable_cpus: 0,
+            },
+            WaltProfileMode::Powersave => WaltCalculatedTuning {
+                upmigrate: vec![98],
+                downmigrate: vec![90],
+                group_upmigrate: 100,
+                group_downmigrate: 90,
+                window_stats_policy: 0,
+                ravg_window: 20_000_000,
+                coloc_busy_hysteresis_enable_cpus: 0,
+            },
+        }
+    }
 
-                                let group_up = up1 + 5;
-                                let group_down = Self::hysteresis_gap(group_up, 15);
+    fn tune_dual_cluster(
+        sorted: &[&ClusterSpec],
+        mode: WaltProfileMode,
+        coloc_mask: u32,
+    ) -> WaltCalculatedTuning {
+        let r01 = Self::capacity_ratio(sorted[0].capacity, sorted[1].capacity);
+        match mode {
+            WaltProfileMode::Performance => {
+                let up1 = ((r01 * 50.0 + 45.0).round() as u32).clamp(60, 75);
+                let down1 = Self::hysteresis_gap(up1, 15);
+                let group_up = up1 + 5;
+                let group_down = Self::hysteresis_gap(group_up, 15);
+                WaltCalculatedTuning {
+                    upmigrate: vec![up1],
+                    downmigrate: vec![down1],
+                    group_upmigrate: group_up,
+                    group_downmigrate: group_down,
+                    window_stats_policy: 1,
+                    ravg_window: 10_000_000,
+                    coloc_busy_hysteresis_enable_cpus: coloc_mask,
+                }
+            }
+            WaltProfileMode::Balance => {
+                let up1 = 80;
+                WaltCalculatedTuning {
+                    upmigrate: vec![up1],
+                    downmigrate: vec![Self::hysteresis_gap(up1, 15)],
+                    group_upmigrate: 85,
+                    group_downmigrate: 70,
+                    window_stats_policy: 2,
+                    ravg_window: 20_000_000,
+                    coloc_busy_hysteresis_enable_cpus: 0,
+                }
+            }
+            WaltProfileMode::Powersave => {
+                let up1 = 90;
+                WaltCalculatedTuning {
+                    upmigrate: vec![up1],
+                    downmigrate: vec![Self::hysteresis_gap(up1, 15)],
+                    group_upmigrate: 95,
+                    group_downmigrate: 80,
+                    window_stats_policy: 0,
+                    ravg_window: 20_000_000,
+                    coloc_busy_hysteresis_enable_cpus: 0,
+                }
+            }
+        }
+    }
 
-                                WaltCalculatedTuning {
-                                    upmigrate: vec![up1, up2],
-                                    downmigrate: vec![down1, down2],
-                                    group_upmigrate: group_up,
-                                    group_downmigrate: group_down,
-                                    window_stats_policy: 1,  // Max
-                                    ravg_window: 10_000_000, // 10ms
-                                    coloc_busy_hysteresis_enable_cpus: coloc_mask,
-                                }
-                            }
-                            WaltProfileMode::Balance => {
-                                let up1 = 80;
-                                let up2 = 90;
-                                let down1 = Self::hysteresis_gap(up1, 15);
-                                let down2 = Self::hysteresis_gap(up2, 15);
-
-                                WaltCalculatedTuning {
-                                    upmigrate: vec![up1, up2],
-                                    downmigrate: vec![down1, down2],
-                                    group_upmigrate: 85,
-                                    group_downmigrate: 70,
-                                    window_stats_policy: 2, // Recent-Avg
-                                    ravg_window: 20_000_000,
-                                    coloc_busy_hysteresis_enable_cpus: 0,
-                                }
-                            }
-                            WaltProfileMode::Powersave => {
-                                let up1 = 90;
-                                let up2 = 95;
-                                let down1 = Self::hysteresis_gap(up1, 15);
-                                let down2 = Self::hysteresis_gap(up2, 15);
-
-                                WaltCalculatedTuning {
-                                    upmigrate: vec![up1, up2],
-                                    downmigrate: vec![down1, down2],
-                                    group_upmigrate: 95,
-                                    group_downmigrate: 80,
-                                    window_stats_policy: 0, // Window-Avg
-                                    ravg_window: 20_000_000,
-                                    coloc_busy_hysteresis_enable_cpus: 0,
-                                }
-                            }
-                        }
-                    }
+    fn tune_multi_cluster(
+        sorted: &[&ClusterSpec],
+        mode: WaltProfileMode,
+        coloc_mask: u32,
+    ) -> WaltCalculatedTuning {
+        let r01 = Self::capacity_ratio(sorted[0].capacity, sorted[1].capacity);
+        let r12 = Self::capacity_ratio(sorted[1].capacity, sorted[2].capacity);
+        match mode {
+            WaltProfileMode::Performance => {
+                let up1 = ((r01 * 60.0 + 45.0).round() as u32).clamp(60, 75);
+                let up2 = ((r12 * 50.0 + 40.0).round() as u32).clamp(75, 85);
+                let group_up = up1 + 5;
+                WaltCalculatedTuning {
+                    upmigrate: vec![up1, up2],
+                    downmigrate: vec![Self::hysteresis_gap(up1, 15), Self::hysteresis_gap(up2, 15)],
+                    group_upmigrate: group_up,
+                    group_downmigrate: Self::hysteresis_gap(group_up, 15),
+                    window_stats_policy: 1,
+                    ravg_window: 10_000_000,
+                    coloc_busy_hysteresis_enable_cpus: coloc_mask,
+                }
+            }
+            WaltProfileMode::Balance => {
+                let (up1, up2) = (80, 90);
+                WaltCalculatedTuning {
+                    upmigrate: vec![up1, up2],
+                    downmigrate: vec![Self::hysteresis_gap(up1, 15), Self::hysteresis_gap(up2, 15)],
+                    group_upmigrate: 85,
+                    group_downmigrate: 70,
+                    window_stats_policy: 2,
+                    ravg_window: 20_000_000,
+                    coloc_busy_hysteresis_enable_cpus: 0,
+                }
+            }
+            WaltProfileMode::Powersave => {
+                let (up1, up2) = (90, 95);
+                WaltCalculatedTuning {
+                    upmigrate: vec![up1, up2],
+                    downmigrate: vec![Self::hysteresis_gap(up1, 15), Self::hysteresis_gap(up2, 15)],
+                    group_upmigrate: 95,
+                    group_downmigrate: 80,
+                    window_stats_policy: 0,
+                    ravg_window: 20_000_000,
+                    coloc_busy_hysteresis_enable_cpus: 0,
                 }
             }
         }
