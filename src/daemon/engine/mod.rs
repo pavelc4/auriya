@@ -56,7 +56,11 @@ pub struct Daemon {
     pub(crate) ceiling_controller: crate::platform::cpu::ceiling::CeilingController,
     pub(crate) ceiling_config: crate::platform::cpu::ceiling::CeilingConfig,
     pub(crate) current_ceiling: Option<crate::platform::cpu::ceiling::CeilingLevel>,
-    pub(crate) telemetry_hub: TelemetryHub,
+    pub(crate) telemetry_hub: Arc<std::sync::Mutex<TelemetryHub>>,
+    pub(crate) telemetry_layout: Arc<crate::platform::cpu::ceiling::CoreLayout>,
+    pub(crate) telemetry_in_flight: Arc<AtomicBool>,
+    pub(crate) tick_fps: Option<crate::core::fps::FpsReading>,
+    pub(crate) tick_fps_sampled: bool,
     pub(crate) fps_meter: FpsMeter,
     pub(crate) ebpf: Option<crate::core::ebpf::EbpfFrameStream>,
     pub(crate) attached_ebpf_pids: Vec<i32>,
@@ -74,6 +78,7 @@ pub struct Daemon {
     pub(crate) last_clobber_check_ms: u64,
     pub(crate) ebpf_zero_frame_since_ms: Option<u64>,
     pub(crate) ebpf_zero_frame_reported_sess: Option<u32>,
+    pub(crate) last_fas_tuning_mode: Option<ProfileMode>,
 }
 
 impl Daemon {
@@ -216,7 +221,11 @@ impl Daemon {
             ceiling_controller: crate::platform::cpu::ceiling::CeilingController::new(),
             ceiling_config,
             current_ceiling: None,
-            telemetry_hub: TelemetryHub::new(&core_layout),
+            telemetry_hub: Arc::new(std::sync::Mutex::new(TelemetryHub::new(&core_layout))),
+            telemetry_layout: Arc::new(core_layout),
+            telemetry_in_flight: Arc::new(AtomicBool::new(false)),
+            tick_fps: None,
+            tick_fps_sampled: false,
             fps_meter,
             ebpf,
             attached_ebpf_pids: Vec::new(),
@@ -234,6 +243,7 @@ impl Daemon {
             last_clobber_check_ms: 0,
             ebpf_zero_frame_since_ms: None,
             ebpf_zero_frame_reported_sess: None,
+            last_fas_tuning_mode: None,
         })
     }
 
@@ -347,6 +357,8 @@ impl Daemon {
 
                 if let Ok(mut shared) = self._shared_settings.write() {
                     *shared = new_settings;
+                    self.last_fps_config = None;
+                    self.last_fas_tuning_mode = None;
                     debug!(target: "auriya::daemon", "Settings reloaded. Shared settings refreshed.");
                 }
             }
@@ -479,6 +491,7 @@ impl Daemon {
         crate::core::logger::diag().set_in_flight_job(crate::daemon::diag::watchdog::JOB_TICK);
         let _hb_guard = HeartbeatGuard;
 
+        self.invalidate_tick_fps();
         self.tick_count = self.tick_count.wrapping_add(1);
         debug!(target: "auriya::daemon", "Tick #{}", self.tick_count);
 
@@ -497,7 +510,7 @@ impl Daemon {
         }
     }
 
-    pub(crate) fn record_focus_and_check_thrash(&mut self, pkg: &str, interrupter: Option<&str>) {
+    pub(crate) fn record_focus_and_check_thrash(&mut self, pkg: &str) {
         const WINDOW_MS: u64 = 5_000;
         const THRESHOLD: usize = 6;
         let now = crate::core::logger::get_boottime_ns() / 1_000_000;
@@ -515,7 +528,12 @@ impl Daemon {
             .filter(|(_, p)| p == pkg)
             .count();
         if same_count >= THRESHOLD {
-            crate::daemon::diag::emit_focus_thrash(pkg, same_count, WINDOW_MS, interrupter);
+            crate::daemon::diag::emit_focus_thrash(
+                pkg,
+                same_count,
+                WINDOW_MS,
+                self.last.pkg.as_deref(),
+            );
         }
     }
 
@@ -549,6 +567,20 @@ impl Daemon {
         });
     }
 
+    pub(crate) fn invalidate_tick_fps(&mut self) {
+        self.tick_fps_sampled = false;
+        self.tick_fps = None;
+    }
+
+    /// Return the FPS sample for the current daemon tick, probing `fps_meter` at most once.
+    pub(crate) fn sample_tick_fps(&mut self) -> Option<crate::core::fps::FpsReading> {
+        if !self.tick_fps_sampled {
+            self.tick_fps = self.fps_meter.read();
+            self.tick_fps_sampled = true;
+        }
+        self.tick_fps
+    }
+
     pub(crate) fn check_ebpf_zero_frames(&mut self, pkg: &str) {
         if self.attached_ebpf_pids.is_empty() {
             self.ebpf_zero_frame_since_ms = None;
@@ -556,7 +588,7 @@ impl Daemon {
         }
         let now = crate::core::logger::get_boottime_ns() / 1_000_000;
         let has_ebpf_frames = matches!(
-            self.fps_meter.read(),
+            self.sample_tick_fps(),
             Some(ref r) if r.source == crate::core::fps::FpsSource::Ebpf
         );
         if has_ebpf_frames {
@@ -601,18 +633,16 @@ impl Daemon {
     }
 
     fn publish_telemetry(&mut self) {
-        let mut telemetry = self.telemetry_hub.snapshot(&self.ceiling_controller.layout);
         let game_session = self.is_in_game_session();
-        if game_session
-            && let Some(pid) = self.last.pid
-            && let Some(ref mut gpu) = telemetry.gpu
-            && let Some(usage) = crate::platform::binder::query_process_gpu_memory(pid)
-        {
-            gpu.mem_mb = Some(usage.total_mb());
-        }
         let (screen_awake, battery_saver) = self.status_cache.power_state();
         self.last.screen_awake = Some(screen_awake);
         self.last.battery_saver = Some(battery_saver);
+
+        let fps_reading = self.sample_tick_fps();
+        let profile = self
+            .last
+            .profile_mode
+            .unwrap_or_else(|| self.default_mode());
 
         if let Ok(mut cur) = self.shared_current.write() {
             if cur.pkg != self.last.pkg {
@@ -622,16 +652,8 @@ impl Daemon {
             cur.game_session = game_session;
             cur.screen_awake = screen_awake;
             cur.battery_saver = battery_saver;
-            cur.profile = self
-                .last
-                .profile_mode
-                .unwrap_or_else(|| self.default_mode());
-            cur.companion_alive = crate::platform::binder::BinderClient::is_healthy();
-            cur.cpu_telemetry = telemetry.cpu;
-            cur.gpu_telemetry = telemetry.gpu;
-            cur.thermal_telemetry = telemetry.thermal;
-
-            match self.fps_meter.read() {
+            cur.profile = profile;
+            match fps_reading {
                 Some(reading) => {
                     cur.fps = Some(reading.fps);
                     cur.fps_source = Some(reading.source);
@@ -642,6 +664,59 @@ impl Daemon {
                 }
             }
         }
+
+        if !screen_awake {
+            return;
+        }
+        if self
+            .telemetry_in_flight
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Acquire,
+            )
+            .is_err()
+        {
+            return;
+        }
+
+        let hub = Arc::clone(&self.telemetry_hub);
+        let layout = Arc::clone(&self.telemetry_layout);
+        let shared_current = Arc::clone(&self.shared_current);
+        let in_flight = Arc::clone(&self.telemetry_in_flight);
+        let game_pid = game_session.then_some(self.last.pid).flatten();
+
+        tokio::task::spawn_blocking(move || {
+            struct InFlightGuard(Arc<AtomicBool>);
+            impl Drop for InFlightGuard {
+                fn drop(&mut self) {
+                    self.0.store(false, std::sync::atomic::Ordering::Release);
+                }
+            }
+            let _guard = InFlightGuard(in_flight);
+
+            let mut telemetry = {
+                let Ok(mut hub_guard) = hub.lock() else {
+                    return;
+                };
+                hub_guard.snapshot(&layout)
+            };
+            if let Some(pid) = game_pid
+                && let Some(ref mut gpu) = telemetry.gpu
+                && let Some(usage) = crate::platform::binder::query_process_gpu_memory(pid)
+            {
+                gpu.mem_mb = Some(usage.total_mb());
+            }
+            let companion_alive = crate::platform::binder::BinderClient::is_healthy();
+
+            if let Ok(mut cur) = shared_current.write() {
+                cur.companion_alive = companion_alive;
+                cur.cpu_telemetry = telemetry.cpu;
+                cur.gpu_telemetry = telemetry.gpu;
+                cur.thermal_telemetry = telemetry.thermal;
+            }
+        });
     }
 }
 

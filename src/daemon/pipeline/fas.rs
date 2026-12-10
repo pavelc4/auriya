@@ -59,58 +59,70 @@ impl Daemon {
                 }
             }
             (false, Some(fps_cfg)) => {
-                let buf_cfg = fps_cfg.to_buffer_config();
-                let mut fps_key = String::new();
-                for (i, v) in buf_cfg.as_slice().iter().enumerate() {
-                    use std::fmt::Write;
-                    if i > 0 {
-                        fps_key.push(',');
+                let mut key_buf = crate::core::logger::StackWriter::<64>::new();
+                let rates = match fps_cfg {
+                    crate::core::config::gamelist::TargetFpsConfig::Single(v) => {
+                        std::slice::from_ref(v)
                     }
-                    let _ = write!(fps_key, "{v}");
+                    crate::core::config::gamelist::TargetFpsConfig::Array(arr) => arr.as_slice(),
+                };
+                for (i, v) in rates.iter().enumerate() {
+                    use core::fmt::Write as _;
+                    if i > 0 {
+                        let _ = key_buf.write_str(",");
+                    }
+                    let _ = write!(key_buf, "{v}");
                 }
-                if self.last_fps_config.as_deref() != Some(&fps_key) {
+                if let Ok(key_str) = core::str::from_utf8(key_buf.as_bytes())
+                    && self.last_fps_config.as_deref() != Some(key_str)
+                {
+                    let buf_cfg = fps_cfg.to_buffer_config();
                     let mut f = fas_arc.lock().await;
                     f.set_target_fps_config(buf_cfg);
-                    self.last_fps_config = Some(fps_key);
+                    self.last_fps_config = Some(key_str.to_string());
                 }
             }
             (false, None) => {
-                let supported_rates = self.supported_rates_cached();
+                let mut key_buf = crate::core::logger::StackWriter::<64>::new();
                 let max_allowed_hz = self.applied_refresh_rate.unwrap_or(0);
-                let effective_rates = if max_allowed_hz > 0 {
-                    supported_rates
-                        .into_iter()
-                        .filter(|&r| r <= max_allowed_hz)
-                        .collect()
-                } else {
-                    supported_rates
-                };
-                let effective_rates = match effective_rates.as_slice() {
-                    [] => vec![60],
-                    _ => effective_rates,
-                };
-                let auto_key = format!("auto_multi_{:?}", effective_rates);
-                if self.last_fps_config.as_deref() != Some(&auto_key) {
+                {
+                    use core::fmt::Write as _;
+                    let _ = write!(key_buf, "auto_hz_{max_allowed_hz}");
+                }
+                if let Ok(key_str) = core::str::from_utf8(key_buf.as_bytes())
+                    && self.last_fps_config.as_deref() != Some(key_str)
+                {
+                    let supported_rates = self.supported_rates_cached();
+                    let mut effective_rates: Vec<u32> = if max_allowed_hz > 0 {
+                        supported_rates
+                            .into_iter()
+                            .filter(|&r| r <= max_allowed_hz)
+                            .collect()
+                    } else {
+                        supported_rates
+                    };
+                    if effective_rates.is_empty() {
+                        effective_rates.push(60);
+                    }
                     let mut f = fas_arc.lock().await;
                     f.set_target_fps_config(crate::core::fas::buffer::TargetFps::Array(
                         effective_rates,
                     ));
-                    self.last_fps_config = Some(auto_key);
+                    self.last_fps_config = Some(key_str.to_string());
                 }
             }
         }
 
         let active_default = self.default_mode();
         let current_profile = self.last.profile_mode.unwrap_or(active_default);
-        let tuning = self
-            ._shared_settings
-            .read()
-            .ok()
-            .map(|s| crate::core::fas::FasTuning::for_mode(&s, current_profile));
-        if let Some(tuning) = tuning {
-            let mut f = fas_arc.lock().await;
-            f.set_tuning(tuning);
-        }
+        let pending_tuning = if self.last_fas_tuning_mode != Some(current_profile) {
+            self._shared_settings
+                .read()
+                .ok()
+                .map(|s| crate::core::fas::FasTuning::for_mode(&s, current_profile))
+        } else {
+            None
+        };
 
         let primary_pid = match self.last.pid {
             Some(p) if crate::platform::common::procfs::verify_pid_package(p, pkg) => Some(p),
@@ -135,8 +147,18 @@ impl Daemon {
             self.check_ebpf_zero_frames(pkg);
         }
 
+        if pending_tuning.is_some() {
+            self.last_fas_tuning_mode = Some(current_profile);
+        }
         match self
-            .run_fas_tick(&fas_arc, pkg, governor, self.last.pid, enable_dnd)
+            .run_fas_tick(
+                &fas_arc,
+                pkg,
+                governor,
+                self.last.pid,
+                enable_dnd,
+                pending_tuning,
+            )
             .await
         {
             Ok(_) => debug!(target: "auriya::fas", "FAS tick completed"),
@@ -152,10 +174,14 @@ impl Daemon {
         game_governor: &str,
         pid: Option<i32>,
         enable_dnd: bool,
+        pending_tuning: Option<crate::core::fas::FasTuning>,
     ) -> Result<bool> {
-        let fallback_fps = self.fps_meter.read().map(|r| r.fps);
+        let fallback_fps = self.sample_tick_fps().map(|r| r.fps);
         let action = {
             let mut fas_guard = fas.lock().await;
+            if let Some(tuning) = pending_tuning {
+                fas_guard.set_tuning(tuning);
+            }
             fas_guard.set_package(pkg, pid);
             fas_guard.tick(fallback_fps).await?
         };

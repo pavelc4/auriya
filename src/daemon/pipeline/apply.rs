@@ -63,7 +63,9 @@ impl Daemon {
             f.reset();
         }
         self.last_fps_config = None;
+        self.last_fas_tuning_mode = None;
         self.fps_meter.clear();
+        self.invalidate_tick_fps();
         // Drop the active pidfd watcher while suspended, but keep last.pkg and last.pid
         // synchronized with the observed foreground process so `get-pid` never reports
         // `PKG=<app> PID=None` for a live process.
@@ -152,7 +154,9 @@ impl Daemon {
             f.reset();
         }
         self.last_fps_config = None;
+        self.last_fas_tuning_mode = None;
         self.fps_meter.clear();
+        self.invalidate_tick_fps();
         self.clear_game_binder_sessions();
         self.sync_dnd(DndMode::All);
         self.actuator.send(ActuatorCmd::SetWifiLowLatency(false));
@@ -209,6 +213,7 @@ impl Daemon {
             self.vendor_lock.unlock_all();
             self.restore_thermal_default();
             self.last_fps_config = None;
+            self.last_fas_tuning_mode = None;
 
             if self.applied_refresh_rate.is_some() {
                 debug!(target: "auriya::display", "Releasing game overrides for {} ({})", pkg, reason);
@@ -277,7 +282,7 @@ impl Daemon {
             self.set_pid(focused_pid);
         }
 
-        let fallback_fps = self.fps_meter.read().map(|r| r.fps);
+        let fallback_fps = self.sample_tick_fps().map(|r| r.fps);
         if let Some(fas_arc) = self.fas_controller.as_ref()
             && let Ok(mut f) = fas_arc.try_lock()
         {
@@ -347,10 +352,10 @@ impl Daemon {
             let sess_str = core::str::from_utf8(&sess_hex).unwrap_or("00000000");
             self.ebpf_zero_frame_since_ms = None;
             self.ebpf_zero_frame_reported_sess = None;
-            let prev_pkg = self.last.pkg.clone();
-            self.record_focus_and_check_thrash(pkg, prev_pkg.as_deref());
+            self.record_focus_and_check_thrash(pkg);
 
             self.last_fps_config = None;
+            self.last_fas_tuning_mode = None;
             self.vendor_lock.lock_all();
             self.apply_thermal_for_game(game_cfg);
             if let Some(mut f) = self
@@ -673,6 +678,7 @@ impl Daemon {
     fn emit_game_exit_if_needed(&mut self) {
         self.expected_game_governor = None;
         self.ebpf_zero_frame_since_ms = None;
+        self.last_fas_tuning_mode = None;
         if let Some(last_p) = self.last.pkg.as_deref()
             && self.cached_whitelist.contains(last_p)
         {
