@@ -74,6 +74,9 @@ impl Daemon {
                 self.last.pid = primary_pid;
             }
         }
+        if should_emit_exit_before_powersave(self.last.screen_awake) {
+            self.emit_game_exit_if_needed();
+        }
         self.clear_game_binder_sessions();
         if entering_powersave {
             self.sync_dnd(DndMode::All);
@@ -170,14 +173,8 @@ impl Daemon {
         self.actuator
             .send(ActuatorCmd::SetPowerMode(PowerMode::DeviceIdle, false));
         if self.last.pkg.is_some() || self.last.pid.is_some() {
-            let was_game = self
-                .last
-                .pkg
-                .as_ref()
-                .is_some_and(|p| self.cached_whitelist.contains(p));
-            if was_game {
-                let last_p = self.last.pkg.as_deref().unwrap_or("");
-                self.enqueue_broadcast("dev.auriya.app.ACTION_GAME_EXIT", &[("pkg", last_p)]);
+            if self.last.screen_awake != Some(false) {
+                self.emit_game_exit_if_needed();
             }
 
             self.vendor_lock.unlock_all();
@@ -235,14 +232,8 @@ impl Daemon {
             self.actuator
                 .send(ActuatorCmd::SetPowerMode(PowerMode::DeviceIdle, false));
 
-            let was_game = self
-                .last
-                .pkg
-                .as_ref()
-                .is_some_and(|p| self.cached_whitelist.contains(p));
-            if was_game {
-                let last_p = self.last.pkg.as_deref().unwrap_or("");
-                self.enqueue_broadcast("dev.auriya.app.ACTION_GAME_EXIT", &[("pkg", last_p)]);
+            if self.last.screen_awake != Some(false) {
+                self.emit_game_exit_if_needed();
             }
 
             debug!(target: "auriya::daemon", "Foreground: {} ({})", pkg, reason);
@@ -348,7 +339,8 @@ impl Daemon {
             _ => None,
         };
 
-        let entering_game = self.last.pkg.as_deref() != Some(pkg);
+        let entering_game =
+            should_treat_as_game_entry(self.last.pkg.as_deref(), pkg, self.last.screen_awake);
         if entering_game {
             self.last_fps_config = None;
             self.vendor_lock.lock_all();
@@ -631,6 +623,14 @@ impl Daemon {
         }
     }
 
+    fn emit_game_exit_if_needed(&self) {
+        if let Some(last_p) = self.last.pkg.as_deref()
+            && self.cached_whitelist.contains(last_p)
+        {
+            self.enqueue_broadcast("dev.auriya.app.ACTION_GAME_EXIT", &[("pkg", last_p)]);
+        }
+    }
+
     fn enqueue_broadcast(&self, action: &str, extras: &[(&str, &str)]) {
         self.actuator.send(ActuatorCmd::BroadcastIntent {
             action: action.to_string(),
@@ -697,5 +697,49 @@ impl Daemon {
                     .send(ActuatorCmd::ThawRotation { display_id: 0 });
             }
         }
+    }
+}
+
+#[inline]
+fn should_emit_exit_before_powersave(last_screen_awake: Option<bool>) -> bool {
+    last_screen_awake != Some(false)
+}
+
+#[inline]
+fn should_treat_as_game_entry(
+    last_pkg: Option<&str>,
+    pkg: &str,
+    last_screen_awake: Option<bool>,
+) -> bool {
+    last_pkg != Some(pkg) || last_screen_awake == Some(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{should_emit_exit_before_powersave, should_treat_as_game_entry};
+
+    #[test]
+    fn powersave_emits_game_exit_only_once_when_entering_sleep() {
+        assert!(should_emit_exit_before_powersave(Some(true)));
+        assert!(!should_emit_exit_before_powersave(Some(false)));
+    }
+
+    #[test]
+    fn waking_into_same_game_is_treated_as_fresh_entry() {
+        assert!(should_treat_as_game_entry(
+            Some("com.game.a"),
+            "com.game.a",
+            Some(false)
+        ));
+        assert!(!should_treat_as_game_entry(
+            Some("com.game.a"),
+            "com.game.a",
+            Some(true)
+        ));
+        assert!(should_treat_as_game_entry(
+            Some("com.game.a"),
+            "com.game.b",
+            Some(true)
+        ));
     }
 }

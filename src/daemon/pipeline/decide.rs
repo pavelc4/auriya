@@ -29,8 +29,13 @@ impl Daemon {
             .map(|s| s.fas.enabled)
             .unwrap_or(true);
 
+        let last_pkg = effective_last_pkg(
+            self.last.pkg.as_deref(),
+            self.last.screen_awake,
+            snapshot.power.screen_awake,
+        );
         let ctx = PolicyContext {
-            last_pkg: self.last.pkg.as_deref(),
+            last_pkg,
             is_whitelisted,
             fas_enabled,
             fas_available: self.fas_controller.is_some(),
@@ -46,5 +51,39 @@ impl Daemon {
             decision
         );
         decision
+    }
+}
+
+#[inline]
+fn effective_last_pkg(
+    last_pkg: Option<&str>,
+    last_screen_awake: Option<bool>,
+    current_screen_awake: bool,
+) -> Option<&str> {
+    if last_screen_awake == Some(false) && current_screen_awake {
+        None
+    } else {
+        last_pkg
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::effective_last_pkg;
+
+    #[test]
+    fn wake_from_sleep_resets_effective_last_pkg_to_retrigger_enter_game() {
+        assert_eq!(
+            effective_last_pkg(Some("com.game.a"), Some(false), true),
+            None
+        );
+        assert_eq!(
+            effective_last_pkg(Some("com.game.a"), Some(true), true),
+            Some("com.game.a")
+        );
+        assert_eq!(
+            effective_last_pkg(Some("com.game.a"), Some(true), false),
+            Some("com.game.a")
+        );
     }
 }
