@@ -1,6 +1,10 @@
 package dev.auriya.app.ui.navigation
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -158,6 +162,8 @@ fun AuriyaNavigation(
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
                 val appPrefs = remember(context) { AppPrefs.getInstance(context) }
                 val updateManager = remember(context) { OtaUpdateManager.getInstance(context) }
+                val notifPermissionLauncher =
+                    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
                 var sessionStartupDone by rememberSaveable { mutableStateOf(false) }
                 var startupAvailableUpdate by remember { mutableStateOf<OtaSheetState.Available?>(null) }
                 var showBatteryExemptionPrompt by rememberSaveable { mutableStateOf(false) }
@@ -176,6 +182,12 @@ fun AuriyaNavigation(
                     sessionStartupDone = true
                     val launchNow = System.currentTimeMillis()
                     val supportSnapshot = appPrefs.recordAppLaunchAndReadSupportSnapshot(launchNow)
+                    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                        !appPrefs.hasAskedNotificationPermission()
+                    ) {
+                        appPrefs.markNotificationPermissionAsked()
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
 
                     delay(1_400L)
                     // Defer PackageManager scan until after the initial frame settles.

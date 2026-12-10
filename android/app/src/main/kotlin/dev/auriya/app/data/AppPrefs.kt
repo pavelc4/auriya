@@ -163,6 +163,17 @@ class AppPrefs private constructor(
         }
     }
 
+    suspend fun hasAskedNotificationPermission(): Boolean =
+        dataStore.data.first()[KEY_NOTIF_PERMISSION_ASKED] ?: false
+
+    fun markNotificationPermissionAsked() {
+        scope.launch {
+            dataStore.edit { prefs ->
+                prefs[KEY_NOTIF_PERMISSION_ASKED] = true
+            }
+        }
+    }
+
     companion object {
         private val KEY_ROUND_FPS = booleanPreferencesKey("key_round_fps")
         private val KEY_GAMES_BANNER_DISMISSED = booleanPreferencesKey("games_banner_dismissed")
@@ -174,6 +185,7 @@ class AppPrefs private constructor(
         private val KEY_APP_LAUNCH_COUNT = intPreferencesKey("app_launch_count")
         private val KEY_LAST_SUPPORT_PROMPT_MS = longPreferencesKey("last_support_prompt_ms")
         private val KEY_SUPPORT_DISMISSED_FOREVER = booleanPreferencesKey("support_dismissed_forever")
+        private val KEY_NOTIF_PERMISSION_ASKED = booleanPreferencesKey("notif_permission_asked")
 
         @Volatile
         private var instance: AppPrefs? = null
