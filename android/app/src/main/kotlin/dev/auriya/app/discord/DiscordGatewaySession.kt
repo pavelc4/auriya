@@ -216,14 +216,20 @@ internal class DiscordGatewaySession(
                 }
             }
         networkCallback = cb
-        runCatching { cm.registerDefaultNetworkCallback(cb) }
+        try {
+            cm.registerDefaultNetworkCallback(cb)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun unregisterNetworkCallback() {
         val cb = networkCallback ?: return
         networkCallback = null
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
-        runCatching { cm.unregisterNetworkCallback(cb) }
+        try {
+            cm.unregisterNetworkCallback(cb)
+        } catch (_: Throwable) {
+        }
     }
 
     private class GatewayConnection(

@@ -148,7 +148,10 @@ internal class DiscordWebSocketClient(
 
     fun connectAsync() {
         thread(name = "auriya-discord-ws", isDaemon = true) {
-            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            } catch (_: Throwable) {
+            }
             try {
                 openAndLoop()
             } catch (e: EOFException) {
@@ -185,7 +188,7 @@ internal class DiscordWebSocketClient(
         if (!closed.compareAndSet(false, true)) return
         val out = output
         if (out != null) {
-            runCatching {
+            try {
                 val reasonBytes = reason.toByteArray(StandardCharsets.UTF_8)
                 val payload =
                     ByteBuffer.allocate(2 + reasonBytes.size)
@@ -196,9 +199,13 @@ internal class DiscordWebSocketClient(
                 synchronized(writeLock) {
                     Rfc6455Codec.writeClientFrame(out, Rfc6455Codec.OP_CLOSE, payload, mask)
                 }
+            } catch (_: Throwable) {
             }
         }
-        runCatching { socket?.close() }
+        try {
+            socket?.close()
+        } catch (_: Throwable) {
+        }
         socket = null
         output = null
         onClosed(code, reason)
@@ -299,7 +306,10 @@ internal class DiscordWebSocketClient(
 
     private fun finishClose(code: Int, reason: String) {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { socket?.close() }
+        try {
+            socket?.close()
+        } catch (_: Throwable) {
+        }
         socket = null
         output = null
         onClosed(code, reason)

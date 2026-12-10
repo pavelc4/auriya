@@ -86,8 +86,9 @@ class OtaUpdateManager private constructor(
 
     fun readAppVersionName(): String =
         runCatching {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            context.packageManager
+                .getPackageInfo(context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+                .versionName
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: "0.0.0"
 
     fun readCleanInstalledVersion(): String = cleanDisplayVersion(readAppVersionName())

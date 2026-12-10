@@ -243,25 +243,38 @@ class UiViewModel(
             val startTime = System.currentTimeMillis()
             val root = RootShell.hasRoot()
             _hasRoot.value = root
-            runCatching { loadAvailableGovernors() }
-            runCatching { loadSupportedRefreshRates() }
+            try {
+                loadAvailableGovernors()
+            } catch (_: Throwable) {
+            }
+            try {
+                loadSupportedRefreshRates()
+            } catch (_: Throwable) {
+            }
             if (root) {
                 loadConfigurationsSync()
             }
-            runCatching { initSystemInfoStaticSync() }
-            runCatching { pollOnce() }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                runCatching {
-                    val app = getApplication<Application>()
-                    TileService.requestListeningState(app, ComponentName(app, AuriyaTileService::class.java))
-                }
+            try {
+                initSystemInfoStaticSync()
+            } catch (_: Throwable) {
+            }
+            try {
+                pollOnce()
+            } catch (_: Throwable) {
+            }
+            try {
+                val app = getApplication<Application>()
+                TileService.requestListeningState(app, ComponentName(app, AuriyaTileService::class.java))
+            } catch (_: Throwable) {
             }
             val targetPm = pm ?: getApplication<Application>().packageManager
-            runCatching {
+            try {
                 _installedApps.value = scanInstalledUserApps(targetPm)
+            } catch (_: Throwable) {
             }
-            runCatching {
+            try {
                 benchmarkRecorder.loadSessions()
+            } catch (_: Throwable) {
             }
             val elapsed = System.currentTimeMillis() - startTime
             if (elapsed < 650) {

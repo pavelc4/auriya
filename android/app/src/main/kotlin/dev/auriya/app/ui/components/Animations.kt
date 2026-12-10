@@ -146,7 +146,6 @@ private class BouncyClickableNode(
     }
 
     override fun onReset() {
-        super.onReset()
         if (isAttached) {
             coroutineScope.launch { scale.snapTo(1f) }
         }

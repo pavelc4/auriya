@@ -332,19 +332,21 @@ class DiscordAuthManager private constructor(
         clearAuthTokens()
         if (clientId.isBlank()) return
         if (refresh != null) {
-            runCatching {
+            try {
                 postForm(
                     "/oauth2/token/revoke",
                     mapOf("client_id" to clientId, "token" to refresh, "token_type_hint" to "refresh_token"),
                 )
+            } catch (_: Throwable) {
             }
         }
         if (access != null) {
-            runCatching {
+            try {
                 postForm(
                     "/oauth2/token/revoke",
                     mapOf("client_id" to clientId, "token" to access, "token_type_hint" to "access_token"),
                 )
+            } catch (_: Throwable) {
             }
         }
     }

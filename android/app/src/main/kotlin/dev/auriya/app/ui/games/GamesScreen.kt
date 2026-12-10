@@ -143,7 +143,9 @@ fun GamesScreen(
                 if (seenActivePackages.add(game.packageName)) {
                     val label =
                         runCatching {
-                            pm.getApplicationLabel(pm.getApplicationInfo(game.packageName, 0)).toString()
+                            pm.getApplicationLabel(
+                                pm.getApplicationInfo(game.packageName, PackageManager.ApplicationInfoFlags.of(0)),
+                            ).toString()
                         }.getOrDefault(game.packageName.substringAfterLast('.'))
                     active += ActiveAppItem(game.packageName, label, game)
                 }

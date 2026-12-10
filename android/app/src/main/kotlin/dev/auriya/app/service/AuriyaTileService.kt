@@ -2,7 +2,6 @@ package dev.auriya.app.service
 
 import android.graphics.drawable.Icon
 import androidx.annotation.StringRes
-import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
@@ -89,11 +88,7 @@ class AuriyaTileService : TileService() {
             }
 
         tile.label = getString(R.string.tile_label)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = profileName
-        } else {
-            tile.label = getString(R.string.tile_label_with_profile, profileName)
-        }
+        tile.subtitle = profileName
 
         tile.icon = Icon.createWithResource(this, iconRes)
         tile.state = Tile.STATE_ACTIVE

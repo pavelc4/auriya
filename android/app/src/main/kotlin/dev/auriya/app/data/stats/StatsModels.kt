@@ -189,7 +189,7 @@ object StatsParser {
         }.getOrDefault(emptyList())
 
     fun fetchStats(): Stats? {
-        runCatching {
+        try {
             val sock = LocalSocket()
             sock.connect(LocalSocketAddress(ConfigPaths.SOCKET_PATH, LocalSocketAddress.Namespace.FILESYSTEM))
             sock.soTimeout = 1000
@@ -200,6 +200,7 @@ object StatsParser {
             val line = reader.lineSequence().firstOrNull { it.trimStart().startsWith("{") }
             sock.close()
             if (line != null) return parseStatsJson(line)
+        } catch (_: Throwable) {
         }
 
         val raw = RootShell.run("${ConfigPaths.AURIYACTL_BIN} stats --json 2>/dev/null")

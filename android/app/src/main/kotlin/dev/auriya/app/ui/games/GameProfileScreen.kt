@@ -39,7 +39,12 @@ fun GameProfileScreen(
     val appLabel =
         remember(game.packageName) {
             runCatching {
-                pm.getApplicationLabel(pm.getApplicationInfo(game.packageName, 0)).toString()
+                pm.getApplicationLabel(
+                    pm.getApplicationInfo(
+                        game.packageName,
+                        android.content.pm.PackageManager.ApplicationInfoFlags.of(0),
+                    ),
+                ).toString()
             }.getOrDefault(game.packageName.substringAfterLast('.'))
         }
     val iconBitmap = rememberAppIcon(game.packageName)

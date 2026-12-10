@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.bouncyClickable
@@ -159,7 +160,7 @@ fun SetupBottomBar(
                 contentColor = contentColor,
                 modifier =
                     Modifier
-                        .offset(x = shakeOffset.value.dp)
+                        .offset { IntOffset(shakeOffset.value.dp.roundToPx(), 0) }
                         .size(width = 84.dp, height = 56.dp)
                         .bouncyClickable(onClick = {
                             if (isPrimaryButtonEnabled) {

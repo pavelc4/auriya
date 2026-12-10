@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.auriya.app.data.NavMode
@@ -315,7 +316,7 @@ fun ThemeColorWidgetCompositionCard(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .offset(y = floatOffset.dp),
+                            .offset { IntOffset(0, floatOffset.dp.roundToPx()) },
                 ) {
                     val w = size.width
                     val h = size.height

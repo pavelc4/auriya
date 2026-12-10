@@ -388,11 +388,12 @@ private fun openExternalUrl(
     url: String,
 ) {
     if (!isSafeGithubUrl(url)) return
-    runCatching {
+    try {
         val intent =
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         context.startActivity(intent)
+    } catch (_: Throwable) {
     }
 }

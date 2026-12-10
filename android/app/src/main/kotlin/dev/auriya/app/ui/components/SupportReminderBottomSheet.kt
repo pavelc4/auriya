@@ -307,12 +307,13 @@ private fun openSupportUrl(
     context: Context,
     url: String,
 ) {
-    runCatching {
+    try {
         val intent =
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         context.startActivity(intent)
+    } catch (_: Throwable) {
     }
 }
 

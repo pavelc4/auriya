@@ -77,12 +77,13 @@ fun requestBatteryOptimizationExemption(context: Context) {
             }
         context.startActivity(intent)
     }.onFailure {
-        runCatching {
+        try {
             context.startActivity(
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 },
             )
+        } catch (_: Throwable) {
         }
     }
 }
