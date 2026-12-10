@@ -38,6 +38,7 @@ struct LoadPair {
 pub struct CpuCollector {
     total_load: LoadPair,
     core_loads: HashMap<usize, LoadPair>,
+    proc_stat_buf: String,
 }
 
 impl CpuCollector {
@@ -82,10 +83,18 @@ impl CpuCollector {
     }
 
     fn compute_loads_into<A: Allocator>(&mut self, core_loads: &mut Vec<(usize, f32), A>) -> f32 {
-        let Ok(content) = fs::read_to_string("/proc/stat") else {
+        use std::io::Read as _;
+        let Ok(mut file) = fs::File::open("/proc/stat") else {
             return 0.0;
         };
-        self.compute_loads_from_str(&content, core_loads)
+        let mut buf = core::mem::take(&mut self.proc_stat_buf);
+        buf.clear();
+        let load = match file.read_to_string(&mut buf) {
+            Ok(_) => self.compute_loads_from_str(&buf, core_loads),
+            Err(_) => 0.0,
+        };
+        self.proc_stat_buf = buf;
+        load
     }
 
     /// Parse `/proc/stat` CPU counters into `core_loads` without heap-allocating
@@ -186,32 +195,42 @@ fn parse_cpu_stat_counters<'a>(fields: impl Iterator<Item = &'a str>) -> (u64, u
     (total, idle)
 }
 
+fn read_sysfs_core_bytes<const M: usize>(
+    core: usize,
+    suffix: &str,
+    out: &mut [u8; M],
+) -> Option<usize> {
+    use core::fmt::Write as _;
+    use std::io::Read as _;
+
+    let mut path_buf = crate::core::logger::StackWriter::<96>::new();
+    write!(path_buf, "/sys/devices/system/cpu/cpu{core}/{suffix}").ok()?;
+    let path_str = core::str::from_utf8(path_buf.as_bytes()).ok()?;
+    let mut file = fs::File::open(path_str).ok()?;
+    let n = file.read(out).ok()?;
+    Some(n)
+}
+
 fn read_online(core: usize) -> bool {
-    let path = format!("/sys/devices/system/cpu/cpu{}/online", core);
-    fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| s.trim().parse::<u8>().ok())
-        .map(|v| v == 1)
-        .unwrap_or(true)
+    let mut buf = [0u8; 16];
+    let Some(n) = read_sysfs_core_bytes(core, "online", &mut buf) else {
+        return true;
+    };
+    buf[..n].trim_ascii() == b"1"
 }
 
 fn read_cur_freq(core: usize) -> Option<u64> {
-    let path = format!(
-        "/sys/devices/system/cpu/cpu{}/cpufreq/scaling_cur_freq",
-        core
-    );
-    fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
+    let mut buf = [0u8; 32];
+    let n = read_sysfs_core_bytes(core, "cpufreq/scaling_cur_freq", &mut buf)?;
+    parse_ascii_u64(buf[..n].trim_ascii())
 }
 
 fn read_governor(core: usize) -> String {
-    let path = format!(
-        "/sys/devices/system/cpu/cpu{}/cpufreq/scaling_governor",
-        core
-    );
-    fs::read_to_string(&path)
-        .ok()
-        .map(|s| s.trim().to_string())
+    let mut buf = [0u8; 48];
+    let Some(n) = read_sysfs_core_bytes(core, "cpufreq/scaling_governor", &mut buf) else {
+        return String::new();
+    };
+    core::str::from_utf8(buf[..n].trim_ascii())
+        .map(str::to_string)
         .unwrap_or_default()
 }
