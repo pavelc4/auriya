@@ -12,6 +12,7 @@
 
 pub mod actuators;
 pub mod client;
+pub mod monitor;
 pub mod observer;
 
 pub use actuators::{
@@ -32,6 +33,7 @@ pub use actuators::{
     thaw_display_rotation,
 };
 pub use client::{BinderClient, ForegroundTask, is_window_floating};
+pub use monitor::{BinderDescriptorCheck, verify_service_descriptors, watch_service_death};
 pub use observer::{ProcessEvent, ProcessEventType, ProcessObserver};
 
 /// Ensure Binder ProcessState is initialized on Android platforms.

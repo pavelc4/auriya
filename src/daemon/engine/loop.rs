@@ -44,13 +44,45 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
     let (proc_tx, mut proc_rx) = tokio::sync::mpsc::channel(32);
-    let observer = crate::platform::binder::ProcessObserver::new(proc_tx);
+    let observer = crate::platform::binder::ProcessObserver::new(proc_tx.clone());
     if let Err(e) = observer.register_with_shutdown(shutdown_rx.clone()) {
         tracing::debug!(target: "auriya::binder", "ProcessObserver registration deferred: {:?}", e);
     }
 
     let mut thermal_rx = crate::platform::binder::start_thermal_hal_watcher();
     let mut display_rx = crate::platform::binder::start_display_event_watcher();
+
+    let binder_died_notify = Arc::new(tokio::sync::Notify::new());
+    for svc in ["activity", "SurfaceFlingerAIDL"] {
+        let notify = Arc::clone(&binder_died_notify);
+        crate::platform::binder::watch_service_death(svc, move |dead_svc| {
+            tracing::warn!(
+                target: "auriya::binder",
+                "Binder service died ({dead_svc}); scheduling callback re-registration"
+            );
+            notify.notify_one();
+        });
+    }
+
+    tokio::task::spawn_blocking(|| {
+        for check in crate::platform::binder::verify_service_descriptors() {
+            if check.available && !check.matches {
+                let detail = format!(
+                    "expected={}, actual={:?}, err={:?}",
+                    check.expected, check.actual, check.error
+                );
+                tracing::warn!(
+                    target: "auriya::binder",
+                    "Descriptor mismatch for {}: {}",
+                    check.service,
+                    detail
+                );
+                crate::daemon::diag::emit_binder_tx_mismatch(check.service, &detail);
+            }
+        }
+    });
+
+    let _watchdog = crate::daemon::diag::DaemonWatchdog::spawn();
 
     let (event_tx, mut event_rx) = event::channel();
 
@@ -245,6 +277,33 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
             }
             Some(_) = status_rx.recv() => {
                 debug!(target: "auriya::daemon", "Status update received, triggering instant tick");
+                daemon.tick().await;
+            }
+            _ = binder_died_notify.notified() => {
+                // Wait briefly for system_server / SurfaceFlinger restart, then offload blocking Binder setup.
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                let obs_tx = proc_tx.clone();
+                let sd_rx = shutdown_rx.clone();
+                let notify_clone = Arc::clone(&binder_died_notify);
+                let sf_handle = tokio::task::spawn_blocking(move || {
+                    crate::daemon::diag::emit_binder_server_died("system_server/SurfaceFlinger");
+                    let sf = crate::platform::binder::SurfaceFlingerFpsHandle::register(-1);
+                    let obs = crate::platform::binder::ProcessObserver::new(obs_tx);
+                    let _ = obs.register_with_shutdown(sd_rx);
+                    for svc in ["activity", "SurfaceFlingerAIDL"] {
+                        let n = Arc::clone(&notify_clone);
+                        crate::platform::binder::watch_service_death(svc, move |_dead_svc| {
+                            n.notify_one();
+                        });
+                    }
+                    sf
+                })
+                .await
+                .ok()
+                .flatten();
+                if sf_handle.is_some() {
+                    daemon._sf_fps_handle = sf_handle;
+                }
                 daemon.tick().await;
             }
             _ = time::sleep(Duration::from_millis(sleep_ms)) => {

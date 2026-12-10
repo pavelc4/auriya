@@ -130,6 +130,11 @@ impl Daemon {
             self.set_pid(Some(*pid));
         }
 
+        if self.cached_whitelist.contains(pkg) {
+            self.check_vendor_clobber_throttled(pkg);
+            self.check_ebpf_zero_frames(pkg);
+        }
+
         match self
             .run_fas_tick(&fas_arc, pkg, governor, self.last.pid, enable_dnd)
             .await

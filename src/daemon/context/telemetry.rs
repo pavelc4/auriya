@@ -44,7 +44,9 @@ impl DaemonContext {
         };
 
         format!(
-            "ENABLED={enabled} BINDER={binder} PACKAGES={n} OVERRIDE={ov:?} LOG_LEVEL={log_level}\n{telemetry}"
+            "ENABLED={enabled} BINDER={binder} PACKAGES={n} OVERRIDE={ov:?} LOG_LEVEL={log_level} VERSION={} PROTOCOL={}\n{telemetry}",
+            env!("CARGO_PKG_VERSION"),
+            crate::common::PROTOCOL_VERSION
         )
     }
 

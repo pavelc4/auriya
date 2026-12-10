@@ -69,10 +69,25 @@ impl ActuatorWorker {
 }
 
 fn execute_cmd(cmd: ActuatorCmd) {
+    crate::core::logger::diag().set_in_flight_job(crate::daemon::diag::watchdog::JOB_ACTUATOR);
+    struct WorkerGuard;
+    impl Drop for WorkerGuard {
+        fn drop(&mut self) {
+            crate::core::logger::diag().set_in_flight_job(crate::daemon::diag::watchdog::JOB_IDLE);
+        }
+    }
+    let _guard = WorkerGuard;
+
     match cmd {
         ActuatorCmd::ApplyDnd(mode) => {
             if let Err(e) = crate::platform::binder::apply_dnd(mode) {
                 tracing::warn!(target: "auriya::binder", "Failed to apply DnD {:?}: {}", mode, e);
+                crate::daemon::diag::emit_apply_error(
+                    "binder.dnd",
+                    &format!("apply_dnd({mode:?})"),
+                    &format!("{e:#}"),
+                    None,
+                );
             }
         }
         ActuatorCmd::ApplyRefreshRate(hz) => {
@@ -81,6 +96,12 @@ fn execute_cmd(cmd: ActuatorCmd) {
                     target: "auriya::binder",
                     "Failed to apply refresh rate {hz}Hz: {}",
                     e
+                );
+                crate::daemon::diag::emit_apply_error(
+                    "binder.display",
+                    &format!("apply_refresh_rate({hz})"),
+                    &format!("{e:#}"),
+                    None,
                 );
             }
         }

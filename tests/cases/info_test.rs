@@ -1,6 +1,7 @@
 use auriya::platform::info::ebpf::kala_support_detail;
-use auriya::platform::info::{collect_report, find_daemon_pid};
+use auriya::platform::info::{collect_bringup_from_roots, collect_report, find_daemon_pid};
 use kala_ebpf::SupportReport;
+use std::fs;
 
 #[test]
 fn test_collect_report_sanity() {
@@ -75,4 +76,61 @@ fn test_kala_support_detail_omits_top_symbol_when_unresolved() {
     r.top_symbol = None;
     let detail = kala_support_detail(&r);
     assert!(!detail.contains("top="));
+}
+
+#[test]
+fn test_collect_bringup_from_roots_captures_policies_gpu_thermal_and_walt() {
+    let dir = tempfile::tempdir().unwrap();
+    let sys = dir.path().join("sys");
+    let proc = dir.path().join("proc");
+    let db = dir.path().join("dropbox");
+
+    let pol0 = sys.join("devices/system/cpu/cpufreq/policy0");
+    fs::create_dir_all(&pol0).unwrap();
+    fs::write(pol0.join("related_cpus"), "0 1 2 3\n").unwrap();
+    fs::write(pol0.join("scaling_driver"), "exynos-acme\n").unwrap();
+    fs::write(pol0.join("scaling_governor"), "schedutil\n").unwrap();
+    fs::write(
+        pol0.join("scaling_available_governors"),
+        "schedutil performance\n",
+    )
+    .unwrap();
+    fs::write(
+        pol0.join("scaling_available_frequencies"),
+        "400000 1824000\n",
+    )
+    .unwrap();
+    fs::write(pol0.join("cpuinfo_min_freq"), "400000\n").unwrap();
+    fs::write(pol0.join("cpuinfo_max_freq"), "1824000\n").unwrap();
+
+    let kgpu = sys.join("kernel/gpu");
+    fs::create_dir_all(&kgpu).unwrap();
+    fs::write(kgpu.join("gpu_min_clock"), "303000\n").unwrap();
+    fs::write(kgpu.join("gpu_max_clock"), "1306000\n").unwrap();
+
+    let tz0 = sys.join("class/thermal/thermal_zone0");
+    fs::create_dir_all(&tz0).unwrap();
+    fs::write(tz0.join("type"), "BIG\n").unwrap();
+    fs::write(tz0.join("temp"), "45000\n").unwrap();
+    fs::write(tz0.join("policy"), "step_wise\n").unwrap();
+
+    let walt = proc.join("sys/walt");
+    fs::create_dir_all(&walt).unwrap();
+    fs::write(walt.join("sched_upmigrate"), "95 85\n").unwrap();
+    fs::create_dir_all(proc.join("device-tree")).unwrap();
+    fs::write(
+        proc.join("device-tree/model"),
+        b"Samsung Galaxy S22 Ultra\0",
+    )
+    .unwrap();
+    fs::create_dir_all(&db).unwrap();
+    fs::write(db.join("20261210_000001_000_APPLY_ERR.txt"), "err").unwrap();
+
+    let report = collect_bringup_from_roots(&sys, &proc, &db);
+    assert!(report.contains("policy0: cpus=[0 1 2 3] driver=exynos-acme"));
+    assert!(report.contains("kernel/gpu:"));
+    assert!(report.contains("1306000"));
+    assert!(report.contains("thermal_zone0: type=BIG temp=45000 policy=step_wise"));
+    assert!(report.contains("sched_upmigrate=95 85"));
+    assert!(report.contains("20261210_000001_000_APPLY_ERR.txt"));
 }

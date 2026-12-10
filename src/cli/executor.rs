@@ -27,7 +27,7 @@ fn requires_daemon(cmd: &Commands) -> bool {
         Commands::Restart
             | Commands::Status
             | Commands::Info
-            | Commands::Doctor
+            | Commands::Doctor { .. }
             | Commands::Fg
             | Commands::Thermal { .. }
             | Commands::Config { .. }
@@ -49,7 +49,7 @@ async fn dispatch(command: Commands, client: &IpcClient) -> Result<()> {
 
         // Diagnostics & Telemetry
         Commands::Info => commands::handle_info(client).await?,
-        Commands::Doctor => commands::handle_doctor(client).await?,
+        Commands::Doctor { hw_dump } => commands::handle_doctor(client, hw_dump).await?,
         Commands::Fg => commands::handle_fg()?,
         Commands::Config { action } => commands::handle_config(action)?,
         Commands::Stats {
@@ -68,8 +68,9 @@ async fn dispatch(command: Commands, client: &IpcClient) -> Result<()> {
             lines,
             clear,
             crash,
+            dropbox,
         } => {
-            commands::handle_log(follow, lines, clear, crash)?;
+            commands::handle_log(follow, lines, clear, crash, dropbox)?;
         }
         Commands::GetRates => commands::handle_get_rates(client).await?,
         Commands::ListPackages => commands::handle_list_packages(client).await?,

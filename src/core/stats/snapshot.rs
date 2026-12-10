@@ -88,6 +88,8 @@ pub struct SessionCard {
 pub struct DaemonCard {
     #[serde(default)]
     pub version: Cow<'static, str>,
+    #[serde(default = "default_protocol_version")]
+    pub protocol_version: u32,
     #[serde(default)]
     pub pid: u32,
     #[serde(default)]
@@ -324,6 +326,10 @@ fn sample_binder_card() -> BinderCard {
     }
 }
 
+fn default_protocol_version() -> u32 {
+    crate::common::PROTOCOL_VERSION
+}
+
 impl StatsSnapshot {
     /// Assemble the response from the pieces the daemon already has in
     /// `CurrentState` plus a fresh battery read. All inputs are `core` types so
@@ -397,6 +403,7 @@ impl StatsSnapshot {
             },
             daemon: DaemonCard {
                 version: daemon_version,
+                protocol_version: crate::common::PROTOCOL_VERSION,
                 pid,
                 rss_mb,
                 uptime_secs,

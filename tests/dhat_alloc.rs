@@ -4,6 +4,7 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 use auriya::core::alloc::StackAllocator;
 use auriya::core::fas::buffer::{FrameBuffer, TargetFps};
 use auriya::core::fps::sysfs::parse_sysfs_fps;
+use auriya::core::logger::{DiagContext, StackWriter};
 use auriya::core::telemetry::cpu::CpuCollector;
 use std::time::Duration;
 
@@ -49,10 +50,15 @@ fn test_frame_buffer_hot_path_zero_heap_allocations() {
         collector.compute_loads_from_str(SAMPLE_PROC_STAT_A, &mut core_loads);
     }
 
+    let diag_ctx = DiagContext::new();
+    let _sess = diag_ctx.start_session(0);
+
     let baseline = dhat::HeapStats::get();
 
-    for _ in 0..1000 {
+    for i in 0..1000u64 {
         buf.push(Duration::from_micros(16666));
+        let mut id_buf = StackWriter::<64>::new();
+        let _ = diag_ctx.write_prefix(&mut id_buf, i + 1);
     }
 
     let mut last_total = 0.0f32;

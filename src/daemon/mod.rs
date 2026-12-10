@@ -1,4 +1,5 @@
 pub mod context;
+pub mod diag;
 pub mod engine;
 pub mod ipc;
 pub mod model;

@@ -342,6 +342,14 @@ impl Daemon {
         let entering_game =
             should_treat_as_game_entry(self.last.pkg.as_deref(), pkg, self.last.screen_awake);
         if entering_game {
+            let uid = self.status_cache.focused_uid().unwrap_or(0) as u32;
+            let sess_hex = crate::core::logger::diag().start_session(uid);
+            let sess_str = core::str::from_utf8(&sess_hex).unwrap_or("00000000");
+            self.ebpf_zero_frame_since_ms = None;
+            self.ebpf_zero_frame_reported_sess = None;
+            let prev_pkg = self.last.pkg.clone();
+            self.record_focus_and_check_thrash(pkg, prev_pkg.as_deref());
+
             self.last_fps_config = None;
             self.vendor_lock.lock_all();
             self.apply_thermal_for_game(game_cfg);
@@ -365,11 +373,25 @@ impl Daemon {
                 ProfileMode::Powersave => "Powersave",
                 ProfileMode::Fast => "FAS",
             };
+            tracing::info!(
+                target: "status",
+                "apply.enter pkg={} pid={} mode={} user={}",
+                pkg,
+                primary_pid.unwrap_or(pid),
+                mode_str,
+                uid
+            );
             let app_name = pkg.rsplit('.').next().unwrap_or(pkg);
             let msg = format!("Auriya: Applied {} Profile ({})", mode_str, app_name);
             self.enqueue_broadcast(
                 "dev.auriya.app.ACTION_GAME_ENTER",
-                &[("pkg", pkg), ("mode", mode_str), ("message", &msg)],
+                &[
+                    ("pkg", pkg),
+                    ("mode", mode_str),
+                    ("message", &msg),
+                    ("session_id", sess_str),
+                    ("daemon_version", env!("CARGO_PKG_VERSION")),
+                ],
             );
             self.actuator.send(ActuatorCmd::ShowToast(msg));
 
@@ -416,9 +438,16 @@ impl Daemon {
 
             if let Err(e) = res {
                 error!(target: "auriya::profile", ?e, "Failed to apply {:?}", target_mode);
+                crate::daemon::diag::emit_apply_error(
+                    "profile",
+                    &format!("apply({target_mode:?}, gov={governor}, pkg={pkg})"),
+                    &format!("{e:#}"),
+                    extract_os_errno(&e),
+                );
             } else {
                 debug!(target: "auriya::daemon", "Applied {:?} for {} (governor: {}, dnd: {})", target_mode, pkg, governor, enable_dnd);
                 self.last.profile_mode = Some(target_mode);
+                self.expected_game_governor = Some(governor);
             }
         }
 
@@ -488,6 +517,8 @@ impl Daemon {
 
         self.set_last_pkg(pkg);
         self.set_pid(primary_pid);
+        self.check_vendor_clobber_throttled(pkg);
+        self.check_ebpf_zero_frames(pkg);
         Ok(())
     }
 
@@ -539,7 +570,15 @@ impl Daemon {
                 debug!(target: "auriya::thermal", "Applied preset {} for game", preset);
                 self.last.thermal_applied = Some(preset);
             }
-            Err(e) => error!(target: "auriya::thermal", ?e, "Failed to apply thermal preset"),
+            Err(e) => {
+                error!(target: "auriya::thermal", ?e, "Failed to apply thermal preset");
+                crate::daemon::diag::emit_apply_error(
+                    "thermal.sconfig",
+                    &format!("set_preset({preset_str})"),
+                    &format!("{e:#}"),
+                    extract_os_errno(&e),
+                );
+            }
         }
     }
 
@@ -593,9 +632,17 @@ impl Daemon {
                 match listener.attach(pid).await {
                     Ok(_) => {
                         self.attached_ebpf_pids.push(pid);
+                        self.ebpf_zero_frame_since_ms = None;
                         debug!(target: "auriya::ebpf", "Attached frame probe to {pid}");
                     }
-                    Err(e) => warn!(target: "auriya::ebpf", "attach({pid}): {e}"),
+                    Err(e) => {
+                        warn!(target: "auriya::ebpf", "attach({pid}): {e}");
+                        let pkg = self.last.pkg.as_deref().unwrap_or("unknown").to_owned();
+                        let err_str = format!("attach failed: {e:#}");
+                        tokio::task::spawn_blocking(move || {
+                            crate::daemon::diag::emit_ebpf_attach_fail(&pkg, pid, &err_str);
+                        });
+                    }
                 }
             }
         }
@@ -623,12 +670,26 @@ impl Daemon {
         }
     }
 
-    fn emit_game_exit_if_needed(&self) {
+    fn emit_game_exit_if_needed(&mut self) {
+        self.expected_game_governor = None;
+        self.ebpf_zero_frame_since_ms = None;
         if let Some(last_p) = self.last.pkg.as_deref()
             && self.cached_whitelist.contains(last_p)
         {
-            self.enqueue_broadcast("dev.auriya.app.ACTION_GAME_EXIT", &[("pkg", last_p)]);
+            let sess = crate::core::logger::diag().session_raw();
+            let sess_hex = crate::core::logger::encode_u32_hex(sess);
+            let sess_str = if sess == 0 {
+                "none"
+            } else {
+                core::str::from_utf8(&sess_hex).unwrap_or("00000000")
+            };
+            tracing::info!(target: "status", "apply.exit pkg={last_p}");
+            self.enqueue_broadcast(
+                "dev.auriya.app.ACTION_GAME_EXIT",
+                &[("pkg", last_p), ("session_id", sess_str)],
+            );
         }
+        crate::core::logger::diag().end_session();
     }
 
     fn enqueue_broadcast(&self, action: &str, extras: &[(&str, &str)]) {
@@ -698,6 +759,13 @@ impl Daemon {
             }
         }
     }
+}
+
+#[inline]
+fn extract_os_errno(err: &anyhow::Error) -> Option<i32> {
+    err.chain()
+        .find_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .and_then(std::io::Error::raw_os_error)
 }
 
 #[inline]

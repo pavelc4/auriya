@@ -20,7 +20,11 @@ use crate::platform::info::ebpf::kala_support_detail;
 use crate::platform::thermal::sconfig::{self, ThermalPreset};
 
 /// Run one-shot health checks across daemon IPC, Binder, HALs, eBPF, config, and crash logs.
-pub async fn handle_doctor(client: &IpcClient) -> Result<()> {
+pub async fn handle_doctor(client: &IpcClient, hw_dump: bool) -> Result<()> {
+    if hw_dump {
+        println!("{}", crate::platform::info::collect_bringup_report());
+        return Ok(());
+    }
     println!("Auriya Doctor:");
     let mut ok_count = 0usize;
     let mut warn_count = 0usize;

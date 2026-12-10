@@ -9,7 +9,7 @@ pub use crate::daemon::model::config::DaemonConfig;
 use crate::daemon::model::event::EventSender;
 use crate::daemon::model::state::{CurrentState, LastState};
 use anyhow::Result;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 use tracing::{debug, error, info, warn};
@@ -69,6 +69,11 @@ pub struct Daemon {
     pub(crate) _sf_fps_handle: Option<crate::platform::binder::SurfaceFlingerFpsHandle>,
     pub(crate) adpf_session: Option<(i32, crate::platform::binder::PowerHintSession)>,
     pub(crate) last_game_mode_pkg: Option<String>,
+    pub(crate) focus_transitions: VecDeque<(u64, String)>,
+    pub(crate) expected_game_governor: Option<String>,
+    pub(crate) last_clobber_check_ms: u64,
+    pub(crate) ebpf_zero_frame_since_ms: Option<u64>,
+    pub(crate) ebpf_zero_frame_reported_sess: Option<u32>,
 }
 
 impl Daemon {
@@ -224,6 +229,11 @@ impl Daemon {
             _sf_fps_handle: sf_fps_handle,
             adpf_session: None,
             last_game_mode_pkg: None,
+            focus_transitions: VecDeque::with_capacity(16),
+            expected_game_governor: None,
+            last_clobber_check_ms: 0,
+            ebpf_zero_frame_since_ms: None,
+            ebpf_zero_frame_reported_sess: None,
         })
     }
 
@@ -458,6 +468,17 @@ impl Daemon {
     }
 
     pub async fn tick(&mut self) {
+        struct HeartbeatGuard;
+        impl Drop for HeartbeatGuard {
+            fn drop(&mut self) {
+                crate::core::logger::diag()
+                    .set_in_flight_job(crate::daemon::diag::watchdog::JOB_IDLE);
+            }
+        }
+
+        crate::core::logger::diag().set_in_flight_job(crate::daemon::diag::watchdog::JOB_TICK);
+        let _hb_guard = HeartbeatGuard;
+
         self.tick_count = self.tick_count.wrapping_add(1);
         debug!(target: "auriya::daemon", "Tick #{}", self.tick_count);
 
@@ -473,6 +494,90 @@ impl Daemon {
             self.handle_tick_error(e);
         } else {
             self.publish_telemetry();
+        }
+    }
+
+    pub(crate) fn record_focus_and_check_thrash(&mut self, pkg: &str, interrupter: Option<&str>) {
+        const WINDOW_MS: u64 = 5_000;
+        const THRESHOLD: usize = 6;
+        let now = crate::core::logger::get_boottime_ns() / 1_000_000;
+        while let Some((ts, _)) = self.focus_transitions.front() {
+            if now.saturating_sub(*ts) > WINDOW_MS {
+                self.focus_transitions.pop_front();
+            } else {
+                break;
+            }
+        }
+        self.focus_transitions.push_back((now, pkg.to_owned()));
+        let same_count = self
+            .focus_transitions
+            .iter()
+            .filter(|(_, p)| p == pkg)
+            .count();
+        if same_count >= THRESHOLD {
+            crate::daemon::diag::emit_focus_thrash(pkg, same_count, WINDOW_MS, interrupter);
+        }
+    }
+
+    pub(crate) fn check_vendor_clobber_throttled(&mut self, pkg: &str) {
+        let Some(ref expected) = self.expected_game_governor else {
+            return;
+        };
+        let now = crate::core::logger::get_boottime_ns() / 1_000_000;
+        if now.saturating_sub(self.last_clobber_check_ms) < 5_000 {
+            return;
+        }
+        self.last_clobber_check_ms = now;
+        let expected_gov = expected.clone();
+        let pkg_owned = pkg.to_owned();
+        tokio::task::spawn_blocking(move || {
+            if let Ok(actual) =
+                std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+            {
+                let actual = actual.trim();
+                if !actual.is_empty() && actual != expected_gov.as_str() {
+                    let daemons = crate::daemon::diag::detect_active_vendor_daemons();
+                    crate::daemon::diag::emit_vendor_clobber(
+                        &pkg_owned,
+                        "cpu0.scaling_governor",
+                        &expected_gov,
+                        actual,
+                        &daemons,
+                    );
+                }
+            }
+        });
+    }
+
+    pub(crate) fn check_ebpf_zero_frames(&mut self, pkg: &str) {
+        if self.attached_ebpf_pids.is_empty() {
+            self.ebpf_zero_frame_since_ms = None;
+            return;
+        }
+        let now = crate::core::logger::get_boottime_ns() / 1_000_000;
+        let has_ebpf_frames = matches!(
+            self.fps_meter.read(),
+            Some(ref r) if r.source == crate::core::fps::FpsSource::Ebpf
+        );
+        if has_ebpf_frames {
+            self.ebpf_zero_frame_since_ms = None;
+            return;
+        }
+        let started = *self.ebpf_zero_frame_since_ms.get_or_insert(now);
+        let sess = crate::core::logger::diag().session_raw();
+        if now.saturating_sub(started) >= 8_000
+            && self.ebpf_zero_frame_reported_sess != Some(sess)
+            && let Some(&pid) = self.attached_ebpf_pids.first()
+        {
+            self.ebpf_zero_frame_reported_sess = Some(sess);
+            let pkg_owned = pkg.to_owned();
+            tokio::task::spawn_blocking(move || {
+                crate::daemon::diag::emit_ebpf_attach_fail(
+                    &pkg_owned,
+                    pid,
+                    "eBPF attached but 0 frames received after 8000ms",
+                );
+            });
         }
     }
 

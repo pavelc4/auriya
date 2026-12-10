@@ -48,7 +48,19 @@ fn parses_all_new_cli_commands() {
     ));
 
     let parsed = Cli::try_parse_from(["auriyactl", "doctor"]).unwrap();
-    assert!(matches!(parsed.command, Commands::Doctor));
+    assert!(matches!(
+        parsed.command,
+        Commands::Doctor { hw_dump: false }
+    ));
+
+    let parsed = Cli::try_parse_from(["auriyactl", "doctor", "--hw-dump"]).unwrap();
+    assert!(matches!(parsed.command, Commands::Doctor { hw_dump: true }));
+
+    let parsed = Cli::try_parse_from(["auriyactl", "log", "--dropbox"]).unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Log { dropbox: true, .. }
+    ));
 
     let parsed = Cli::try_parse_from(["auriyactl", "fg"]).unwrap();
     assert!(matches!(parsed.command, Commands::Fg));

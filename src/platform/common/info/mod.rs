@@ -1,8 +1,10 @@
+pub mod bringup;
 pub mod daemon;
 pub mod ebpf;
 pub mod hardware;
 pub mod props;
 
+pub use bringup::{collect_bringup_from_roots, collect_bringup_report};
 pub use daemon::{DaemonRuntimeInfo, collect_daemon_runtime, find_daemon_pid};
 pub use ebpf::{EbpfDiagnostics, collect_ebpf};
 pub use hardware::{HardwareInfo, collect_hardware};

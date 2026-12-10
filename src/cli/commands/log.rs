@@ -4,7 +4,25 @@ use crate::common::{BOOT_ERROR_FILE, CRASH_LOG_FILE, LOG_FILE};
 use anyhow::Context;
 use std::time::Duration;
 
-pub fn handle_log(follow: bool, lines: usize, clear: bool, crash: bool) -> Result<()> {
+pub fn handle_log(
+    follow: bool,
+    lines: usize,
+    clear: bool,
+    crash: bool,
+    show_dropbox: bool,
+) -> Result<()> {
+    if show_dropbox {
+        let entries = crate::core::logger::dropbox().read_recent(10);
+        if entries.is_empty() {
+            println!("No DropBox forensic snapshots found");
+        } else {
+            for (name, content) in entries {
+                println!("=== {name} ===\n{content}");
+            }
+        }
+        return Ok(());
+    }
+
     match (crash, clear) {
         (true, _) => {
             match std::fs::read_to_string(CRASH_LOG_FILE) {
@@ -17,7 +35,8 @@ pub fn handle_log(follow: bool, lines: usize, clear: bool, crash: bool) -> Resul
             let _ = std::fs::write(LOG_FILE, "");
             let _ = std::fs::remove_file(CRASH_LOG_FILE);
             let _ = std::fs::remove_file(BOOT_ERROR_FILE);
-            output::print_success("Daemon logs cleared");
+            crate::core::logger::dropbox().clear();
+            output::print_success("Daemon logs and DropBox cleared");
             return Ok(());
         }
         (false, false) => {}

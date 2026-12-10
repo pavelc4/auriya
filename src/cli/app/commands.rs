@@ -261,7 +261,13 @@ pub enum Commands {
 
     #[command(subcommand_help_heading = "Diagnostics & Telemetry")]
     #[command(about = "Run one-shot health check across daemon, Binder, HALs, eBPF, and config")]
-    Doctor,
+    Doctor {
+        #[arg(
+            long,
+            help = "Print detailed hardware, sysfs, WALT, and kernel bring-up dump"
+        )]
+        hw_dump: bool,
+    },
 
     #[command(subcommand_help_heading = "Diagnostics & Telemetry")]
     #[command(
@@ -337,6 +343,8 @@ pub enum Commands {
         clear: bool,
         #[arg(long, help = "Display panic crash tombstone if available")]
         crash: bool,
+        #[arg(long, help = "Display Auriya DropBox forensic snapshots")]
+        dropbox: bool,
     },
 
     #[command(subcommand_help_heading = "Diagnostics & Telemetry")]

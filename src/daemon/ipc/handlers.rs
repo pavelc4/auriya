@@ -151,6 +151,7 @@ fn handle_restart() -> Result<bool> {
 
     if cmd.spawn().is_ok() {
         debug!(target: "auriya::ipc", "Restart spawned, daemon exiting");
+        let _ = std::fs::remove_file(crate::common::ALIVE_MARKER_FILE);
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(500));
             std::process::exit(0);

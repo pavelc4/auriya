@@ -1,7 +1,9 @@
 use auriya::core::logger::{
-    DaemonResourceTelemetry, LogFlag, LogWriter, StackWriter, StateChangeLogger, WindowThrottle,
-    format_dmesg_entry, get_boottime_secs,
+    DaemonResourceTelemetry, DiagContext, DropboxStore, DropboxTag, LogFlag, LogWriter,
+    StackWriter, StateChangeLogger, WindowThrottle, filter_renderer_maps_str, format_dmesg_entry,
+    get_boottime_secs,
 };
+use auriya::daemon::diag::{BootGuard, FlockGuard};
 use core::str;
 use std::fs;
 use tempfile::tempdir;
@@ -232,4 +234,121 @@ fn test_crash_tombstone_and_boot_error_diagnostics() {
     let boot_content = fs::read_to_string(&boot_err_path).unwrap();
     assert!(boot_content.contains("BOOT FAILURE"));
     assert!(boot_content.contains("Daemon must run as root"));
+}
+
+#[test]
+fn test_diag_context_run_session_and_prefix() {
+    let ctx = DiagContext::new();
+    let mut idle_buf = StackWriter::<64>::new();
+    ctx.write_prefix(&mut idle_buf, 1).unwrap();
+    let idle_str = str::from_utf8(idle_buf.as_bytes()).unwrap();
+    assert!(idle_str.starts_with("run="));
+    assert!(!idle_str.contains("sess="));
+    assert!(idle_str.ends_with("seq=1"));
+
+    let sess = ctx.start_session(999);
+    assert_eq!(ctx.session_user_id(), 999);
+    let sess_str = str::from_utf8(&sess).unwrap();
+
+    let mut active_buf = StackWriter::<64>::new();
+    ctx.write_prefix(&mut active_buf, 7).unwrap();
+    let active_str = str::from_utf8(active_buf.as_bytes()).unwrap();
+    assert!(active_str.contains(&format!("sess={sess_str}")));
+    assert!(active_str.ends_with("seq=7"));
+
+    ctx.end_session();
+    assert_eq!(ctx.session_raw(), 0);
+}
+
+#[test]
+fn test_filter_renderer_maps_keeps_only_graphics_and_engine_libs() {
+    let sample = "\
+7b4c210000-7b4c245000 r-xp 00000000 fd:08 100 /system/lib64/libEGL.so
+7b4c245000-7b4c246000 rw-p 00001000 fd:08 100 /system/lib64/libEGL.so
+7a8e100000-7a8ff20000 r-xp 00000000 dm-5 200 /data/app/lib/arm64/libunity.so
+7000000000-7000100000 rw-p 00000000 00:00 0 [anon:libc_malloc]
+7000100000-7000200000 r-xp 00000000 dm-5 300 /data/app/oat/arm64/base.odex
+";
+    let (kept, skipped) = filter_renderer_maps_str(sample);
+    assert!(kept.contains("/system/lib64/libEGL.so"));
+    assert!(kept.contains("/data/app/lib/arm64/libunity.so"));
+    assert!(!kept.contains("libc_malloc"));
+    assert!(!kept.contains("base.odex"));
+    assert_eq!(skipped, 3);
+}
+
+#[test]
+fn test_dropbox_store_fifo_retention_and_cooldown() {
+    let dir = tempdir().unwrap();
+    let store = DropboxStore::new(dir.path(), 3);
+
+    // Distinct tags/cooldowns evict oldest entries past retention limit 3.
+    for i in 0..5 {
+        let _ = store.emit(
+            DropboxTag::ApplyErr,
+            Some(&format!("k{i}")),
+            60_000,
+            &format!("err {i}"),
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+
+    // Duplicate within cooldown returns None.
+    assert!(
+        store
+            .emit(DropboxTag::ApplyErr, Some("k4"), 60_000, "dup")
+            .is_none()
+    );
+
+    let recent = store.read_recent(10);
+    assert_eq!(recent.len(), 3);
+    assert!(recent.iter().all(|(name, _)| name.contains("APPLY_ERR")));
+}
+
+#[test]
+fn test_flock_guard_prevents_concurrent_lock() {
+    let dir = tempdir().unwrap();
+    let lock_path = dir.path().join("auriya.lock");
+
+    let guard = FlockGuard::acquire_at(&lock_path).expect("first flock acquire must succeed");
+    let conflict = FlockGuard::acquire_at(&lock_path);
+    assert!(
+        conflict.is_err(),
+        "second concurrent flock acquire must fail"
+    );
+    drop(guard);
+
+    let reacquired = FlockGuard::acquire_at(&lock_path);
+    assert!(reacquired.is_ok(), "lock must be acquirable after drop");
+}
+
+#[test]
+fn test_boot_guard_detects_signal_and_unclean_exit() {
+    let dir = tempdir().unwrap();
+    let db_dir = dir.path().join("dropbox");
+    let store = DropboxStore::new(&db_dir, 10);
+    let alive = dir.path().join("alive.marker");
+    let signal = dir.path().join("signal.marker");
+    let daemon_log = dir.path().join("daemon.log");
+    let pstore = dir.path().join("pstore");
+    fs::create_dir_all(&pstore).unwrap();
+    fs::write(&daemon_log, "line1\nline2\n").unwrap();
+    fs::write(&pstore.join("console-ramoops-0"), "kernel ramoops tail\n").unwrap();
+
+    // Case 1: leftover alive.marker without signal.marker emits DAEMON_UNCLEAN_EXIT.
+    fs::write(&alive, "run_id=deadbeef\npid=1234\n").unwrap();
+    let tag = BootGuard::inspect_previous_run_in(&alive, &signal, &daemon_log, &pstore, &store);
+    assert_eq!(tag, Some(DropboxTag::DaemonUncleanExit));
+    assert!(!alive.exists());
+
+    // Case 2: leftover signal.marker emits DAEMON_SIGNAL and cleans both markers.
+    fs::write(&alive, "run_id=deadbeef\npid=1234\n").unwrap();
+    fs::write(&signal, "sig=11\nsi_addr=0x0\nrun_id=deadbeef\n").unwrap();
+    let tag = BootGuard::inspect_previous_run_in(&alive, &signal, &daemon_log, &pstore, &store);
+    assert_eq!(tag, Some(DropboxTag::DaemonSignal));
+    assert!(!signal.exists());
+    assert!(!alive.exists());
+
+    let recent = store.read_recent(5);
+    assert_eq!(recent.len(), 2);
 }

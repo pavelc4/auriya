@@ -156,27 +156,31 @@ pub fn handle_probe() -> Result<()> {
     #[cfg(target_os = "android")]
     {
         if rsbinder::ProcessState::is_initialized() {
+            println!("  Interface descriptor verification:");
+            for check in crate::platform::binder::verify_service_descriptors() {
+                let status = match (check.available, check.matches, &check.actual, &check.error) {
+                    (false, _, _, _) => "Not found".to_string(),
+                    (true, true, _, _) => "Available (descriptor ok)".to_string(),
+                    (true, false, Some(act), _) => {
+                        format!("MISMATCH (expected={}, actual={act})", check.expected)
+                    }
+                    (true, false, None, Some(err)) => {
+                        format!("Available (descriptor err: {err})")
+                    }
+                    (true, false, None, None) => "Available (unknown descriptor)".to_string(),
+                };
+                println!("    {:<42}: {}", check.service, status);
+            }
             for service in [
-                "power",
-                "notification",
-                "activity",
-                "activity_task",
-                "display",
-                "SurfaceFlingerAIDL",
-                "game",
                 "statusbar",
-                "window",
                 "wifi",
                 "thermalservice",
-                "android.hardware.power.IPower/default",
-                "android.hardware.thermal.IThermal/default",
-                "android.hardware.memtrack.IMemtrack/default",
                 "android.hardware.vibrator.IVibrator/default",
                 "vendor.lineage.touch.IHighTouchPollingRate/default",
             ] {
                 let avail = rsbinder::hub::check_service(service).is_some();
                 println!(
-                    "  Service '{:<30}': {}",
+                    "    {:<42}: {}",
                     service,
                     if avail { "Available" } else { "Not found" }
                 );
