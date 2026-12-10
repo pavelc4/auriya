@@ -6,7 +6,6 @@
   <img src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust">
   <a href="https://auriya.pages.dev"><img src="https://img.shields.io/badge/Docs-auriya-FFB2B9?style=for-the-badge&logo=cloudflarepages&logoColor=black&labelColor=222" alt="Documentation"></a>
   <a href="https://github.com/pavelc4/auriya/releases"><img src="https://img.shields.io/github/v/release/pavelc4/auriya?label=Release&style=for-the-badge&logo=github&logoColor=white&labelColor=222" alt="Latest Release"></a>
-  <a href="https://crowdin.com/project/auriya"><img src="https://img.shields.io/badge/Crowdin-Translations-white?style=for-the-badge&logo=crowdin&logoColor=white&labelColor=222" alt="Crowdin Translations"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/GPLv3-white?style=for-the-badge&logo=gnu&logoColor=white&label=License&labelColor=222" alt="License"></a>
 </p>
 
@@ -49,10 +48,6 @@ Documentation is available at [auriya.pages.dev](https://auriya.pages.dev).
 ## Resources
 - [Releases](https://github.com/pavelc4/auriya/releases)
 - [Issue Tracker](https://github.com/pavelc4/auriya/issues)
-
-## Translation
-Auriya translations are managed on [Crowdin](https://crowdin.com/project/auriya). Contributions for existing and new languages are welcome.
-
 
 ## Support
 If you find Auriya useful, consider starring the repository on GitHub.
