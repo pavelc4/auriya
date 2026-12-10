@@ -235,7 +235,7 @@ fn bench_parsing_alloc_and_locks() {
         handles.push(std::thread::spawn(move || {
             let mut local = 0u64;
             while r.load(Ordering::Relaxed) {
-                if tid == 0 && local % 256 == 0 {
+                if tid == 0 && local.is_multiple_of(256) {
                     c.store(SystemStatus {
                         focused_app: Some("com.mobile.legends".into()),
                         focused_pid: Some(4242),
