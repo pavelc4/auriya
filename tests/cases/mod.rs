@@ -16,6 +16,7 @@ mod gamelist;
 mod info_test;
 mod init;
 mod lifecycle_scenarios;
+mod module_installer;
 mod perf_bench;
 mod pid_tracker;
 mod pipeline;

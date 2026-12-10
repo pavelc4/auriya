@@ -11,10 +11,25 @@ validate_arch() {
       SOURCE_ARCH="aarch64"
       ;;
     *)
-      ui_print "! Unsupported architecture: $ARCH (arm64 only)"
+      ui_print "! Unsupported architecture: $ARCH (arm64-v8a / 64-bit ARM only)"
       abort
       ;;
   esac
+}
+
+validate_android_sdk() {
+  local sdk
+  sdk=$(getprop ro.build.version.sdk 2>/dev/null)
+  case "$sdk" in
+    ''|*[!0-9]*)
+      ui_print "! Failed to read Android SDK level (Android 13 / API 33+ required)"
+      abort
+      ;;
+  esac
+  if [ "$sdk" -lt 33 ]; then
+    ui_print "! Unsupported Android version: SDK $sdk (Android 13 / API 33+ required)"
+    abort
+  fi
 }
 
 print_banner() {
@@ -169,6 +184,7 @@ set_permissions_and_sepolicy() {
 
 # Main Installer Entry Point
 validate_arch
+validate_android_sdk
 print_banner
 extract_payload
 
