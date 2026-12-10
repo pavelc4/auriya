@@ -333,7 +333,7 @@ fn test_boot_guard_detects_signal_and_unclean_exit() {
     let pstore = dir.path().join("pstore");
     fs::create_dir_all(&pstore).unwrap();
     fs::write(&daemon_log, "line1\nline2\n").unwrap();
-    fs::write(&pstore.join("console-ramoops-0"), "kernel ramoops tail\n").unwrap();
+    fs::write(pstore.join("console-ramoops-0"), "kernel ramoops tail\n").unwrap();
 
     // Case 1: leftover alive.marker without signal.marker emits DAEMON_UNCLEAN_EXIT.
     fs::write(&alive, "run_id=deadbeef\npid=1234\n").unwrap();

@@ -1,15 +1,27 @@
+#[cfg(not(target_os = "android"))]
 use auriya::core::alloc::StackAllocator;
+#[cfg(not(target_os = "android"))]
 use auriya::core::fas::buffer::{FrameBuffer, TargetFps};
+#[cfg(not(target_os = "android"))]
 use auriya::core::fps::sysfs::parse_sysfs_fps;
+#[cfg(not(target_os = "android"))]
 use auriya::core::logger::{DiagContext, StackWriter, filter_renderer_maps_str};
+#[cfg(not(target_os = "android"))]
 use auriya::core::scaling::walt::{ClusterSpec, WaltCalculator, WaltProfileMode, join_u32_space};
+#[cfg(not(target_os = "android"))]
 use auriya::core::stats::fps::fps_stats_compute_in_place;
+#[cfg(not(target_os = "android"))]
 use auriya::core::status::SystemStatus;
+#[cfg(not(target_os = "android"))]
 use auriya::core::telemetry::cpu::CpuCollector;
+#[cfg(not(target_os = "android"))]
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+#[cfg(not(target_os = "android"))]
 use std::hint::black_box;
+#[cfg(not(target_os = "android"))]
 use std::time::Duration;
 
+#[cfg(not(target_os = "android"))]
 const SAMPLE_PROC_STAT: &str = "\
 cpu  1500 100 700 8300 200 0 10 0 0 0
 cpu0 180 10 85 1040 20 0 1 0 0 0
@@ -23,6 +35,7 @@ cpu7 195 15 90 1035 30 0 2 0 0 0
 intr 12999
 ";
 
+#[cfg(not(target_os = "android"))]
 const SAMPLE_STATUS_FILE: &[u8] = b"\
 focused_app com.mobile.legends 12345 10265\n\
 screen_awake true\n\
@@ -30,6 +43,7 @@ battery_saver false\n\
 zen_mode 0\n\
 is_floating false\n";
 
+#[cfg(not(target_os = "android"))]
 const SAMPLE_MAPS: &str = "\
 70001000-70005000 r-xp 00000000 fc:00 123 /vendor/lib64/egl/libGLESv2_adreno.so\n\
 70010000-70020000 r-xp 00000000 fc:00 124 /system/lib64/libc.so\n\
@@ -37,6 +51,7 @@ const SAMPLE_MAPS: &str = "\
 70050000-70060000 r-xp 00000000 fc:00 126 /data/app/libunity.so\n\
 70070000-70080000 r-xp 00000000 fc:00 127 /system/framework/arm64/boot.oat\n";
 
+#[cfg(not(target_os = "android"))]
 fn bench_frame_buffer(c: &mut Criterion) {
     let mut group = c.benchmark_group("fas_frame_buffer");
     let mut buf = FrameBuffer::new(TargetFps::Array(vec![60, 90, 120]));
@@ -68,6 +83,7 @@ fn bench_frame_buffer(c: &mut Criterion) {
     group.finish();
 }
 
+#[cfg(not(target_os = "android"))]
 fn bench_telemetry_and_parsing(c: &mut Criterion) {
     let mut group = c.benchmark_group("telemetry_and_parsing");
     let mut collector = CpuCollector::default();
@@ -96,6 +112,7 @@ fn bench_telemetry_and_parsing(c: &mut Criterion) {
     group.finish();
 }
 
+#[cfg(not(target_os = "android"))]
 fn bench_walt_and_diag(c: &mut Criterion) {
     let mut group = c.benchmark_group("walt_and_diag");
     let clusters = vec![
@@ -135,10 +152,15 @@ fn bench_walt_and_diag(c: &mut Criterion) {
     group.finish();
 }
 
+#[cfg(not(target_os = "android"))]
 criterion_group!(
     benches,
     bench_frame_buffer,
     bench_telemetry_and_parsing,
     bench_walt_and_diag
 );
+#[cfg(not(target_os = "android"))]
 criterion_main!(benches);
+
+#[cfg(target_os = "android")]
+fn main() {}
