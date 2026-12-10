@@ -34,6 +34,7 @@ impl std::fmt::Display for CeilingLevel {
     }
 }
 
+#[derive(Clone)]
 pub struct CoreLayout {
     pub all_core_ids: Vec<usize>,
     pub little_ids: Vec<usize>,
@@ -280,21 +281,6 @@ impl CeilingController {
         }
     }
 
-    fn write_freq_node(&mut self, path: &str, value: u64) {
-        if Path::new(path).exists() {
-            let _ = fs::set_permissions(path, PermissionsExt::from_mode(0o644));
-            let val_str = value.to_string();
-            if let Err(e) = fs::write(path, &val_str) {
-                warn!(target: "auriya::ceiling", "Failed to write {} to {}: {}", val_str, path, e);
-            } else {
-                debug!(target: "auriya::ceiling", "Set {} = {} kHz", path, val_str);
-                if !self.applied_nodes.contains(&path.to_string()) {
-                    self.applied_nodes.push(path.to_string());
-                }
-            }
-        }
-    }
-
     fn apply_low(&mut self, config: &CeilingConfig) -> Result<()> {
         // Modern Auriya: 100% cores remain online. DynamIQ C-states provide superior
         // power saving and latency compared to core hotplug offlining.
@@ -319,29 +305,22 @@ impl CeilingController {
             })
             .or_else(|| self.layout.big_freqs_khz.first().copied());
 
-        let little_ids = self.layout.little_ids.clone();
-        let big_ids = self.layout.big_ids.clone();
-        let prime_ids = self.layout.prime_ids.clone();
-
         if let Some(freq) = little_freq {
-            for core in little_ids {
+            for &core in &self.layout.little_ids {
                 let path = format!("/sys/devices/system/cpu/cpu{core}/cpufreq/scaling_max_freq");
-                self.write_freq_node(&path, freq);
+                record_freq_write(&mut self.applied_nodes, &path, freq);
             }
         }
 
         if let Some(freq) = big_freq {
-            for core in big_ids {
+            for &core in &self.layout.big_ids {
                 let path = format!("/sys/devices/system/cpu/cpu{core}/cpufreq/scaling_max_freq");
-                self.write_freq_node(&path, freq);
+                record_freq_write(&mut self.applied_nodes, &path, freq);
             }
-        }
-
-        // Cap prime cores to the same efficiency sweet-spot as big cores
-        if let Some(freq) = big_freq {
-            for core in prime_ids {
+            // Cap prime cores to the same efficiency sweet-spot as big cores
+            for &core in &self.layout.prime_ids {
                 let path = format!("/sys/devices/system/cpu/cpu{core}/cpufreq/scaling_max_freq");
-                self.write_freq_node(&path, freq);
+                record_freq_write(&mut self.applied_nodes, &path, freq);
             }
         }
 
@@ -353,12 +332,11 @@ impl CeilingController {
     fn apply_high(&mut self, _config: &CeilingConfig) -> Result<()> {
         self.online_all();
 
-        let all_core_ids = self.layout.all_core_ids.clone();
-        for core in all_core_ids {
+        for &core in &self.layout.all_core_ids {
             if let Some(max_val) = hw_max_freq_for_core(core) {
                 let min_path =
                     format!("/sys/devices/system/cpu/cpu{core}/cpufreq/scaling_min_freq");
-                self.write_freq_node(&min_path, max_val);
+                record_freq_write(&mut self.applied_nodes, &min_path, max_val);
             }
         }
 
@@ -410,6 +388,22 @@ impl CeilingController {
                 let _ = fs::write(&p, limit);
             }
         }
+    }
+}
+
+fn record_freq_write(applied_nodes: &mut Vec<String>, path: &str, value: u64) {
+    if !Path::new(path).exists() {
+        return;
+    }
+    let _ = fs::set_permissions(path, PermissionsExt::from_mode(0o644));
+    let val_str = value.to_string();
+    if let Err(e) = fs::write(path, &val_str) {
+        warn!(target: "auriya::ceiling", "Failed to write {} to {}: {}", val_str, path, e);
+        return;
+    }
+    debug!(target: "auriya::ceiling", "Set {} = {} kHz", path, val_str);
+    if !applied_nodes.iter().any(|p| p == path) {
+        applied_nodes.push(path.to_string());
     }
 }
 

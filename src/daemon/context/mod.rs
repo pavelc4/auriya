@@ -67,17 +67,6 @@ impl DaemonContext {
         let gpu_vendor = crate::platform::gpu::detect_vendor();
         let caps = crate::core::scaling::PlatformCapabilities::detect();
         let sysfs_fps = crate::core::fps::SysfsFpsReader::detect_sysfs();
-        let state_summary = self.current_state.read().ok().map(|s| {
-            (
-                s.pkg.clone(),
-                s.pid,
-                s.profile,
-                s.game_session,
-                s.fps,
-                s.fps_source,
-                s.gpu_telemetry.clone(),
-            )
-        });
         debug!(
             target: "auriya::diag",
             "Debug baseline | soc={} gpu_vendor={:?} caps=(gpu={}, cpu={}) sysfs_fps={:?} fas_enabled={}",
@@ -88,11 +77,11 @@ impl DaemonContext {
             sysfs_fps,
             self.fas_controller.is_some(),
         );
-        if let Some((pkg, pid, profile, game_session, fps, fps_src, gpu)) = state_summary {
+        if let Ok(s) = self.current_state.read() {
             debug!(
                 target: "auriya::diag",
                 "Debug state    | pkg={:?} pid={:?} profile={:?} game_session={} fps={:?} src={:?} gpu={:?}",
-                pkg, pid, profile, game_session, fps, fps_src, gpu
+                s.pkg, s.pid, s.profile, s.game_session, s.fps, s.fps_source, s.gpu_telemetry
             );
         }
     }

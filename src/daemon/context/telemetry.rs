@@ -123,14 +123,8 @@ impl DaemonContext {
             let cpu_ref = live_telemetry
                 .and_then(|t| t.cpu.as_ref())
                 .or_else(|| st.and_then(|s| s.cpu_telemetry.as_ref()));
-            let mut gpu_owned = live_telemetry.and_then(|t| t.gpu.clone());
-            if let Some(ref mut g) = gpu_owned
-                && g.mem_mb.is_none()
-            {
-                g.mem_mb = st.and_then(|s| s.gpu_telemetry.as_ref()?.mem_mb);
-            }
-            let gpu_ref = gpu_owned
-                .as_ref()
+            let gpu_ref = live_telemetry
+                .and_then(|t| t.gpu.as_ref())
                 .or_else(|| st.and_then(|s| s.gpu_telemetry.as_ref()));
             let thermal_ref = live_telemetry
                 .and_then(|t| t.thermal.as_ref())
@@ -145,7 +139,7 @@ impl DaemonContext {
                 is_monitored
             );
 
-            StatsSnapshot::build(
+            let mut snap = StatsSnapshot::build(
                 fps,
                 cpu_ref,
                 gpu_ref,
@@ -156,7 +150,13 @@ impl DaemonContext {
                 is_monitored,
                 st.map(|s| s.game_session).unwrap_or(false),
                 uptime_secs,
-            )
+            );
+            if let Some(ref mut g) = snap.gpu
+                && g.mem_mb.is_none()
+            {
+                g.mem_mb = st.and_then(|s| s.gpu_telemetry.as_ref()?.mem_mb);
+            }
+            snap
         };
 
         let response = crate::core::stats::ApiResponse::ok(snap);
