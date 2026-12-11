@@ -170,6 +170,7 @@ fn monitor_dashboard_and_oneline_include_extended_telemetry() {
             gpu_c: Some(39.0),
             battery_c: Some(32.0),
             sconfig_supported: true,
+            throttling: None,
         },
         battery: BatteryCard {
             pct: Some(69),

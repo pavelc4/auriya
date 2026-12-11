@@ -1,6 +1,24 @@
 use auriya::core::stats::fps_stats_from_frametimes;
 use std::time::Duration;
 
+#[test]
+fn thermal_throttling_survives_stats_json() {
+    use auriya::core::stats::snapshot::StatsSnapshot;
+
+    let input = serde_json::json!({"thermal": {"throttling": {
+        "cpu_throttled": true, "gpu_throttled": false,
+        "cpu_severity": 2, "gpu_severity": 0,
+        "cpu_cooling_state": 3, "gpu_cooling_state": 0,
+        "cpu_threshold_c": 95.0, "gpu_threshold_c": 95.0
+    }}});
+    let snapshot: StatsSnapshot = serde_json::from_value(input.clone()).unwrap();
+    let output = serde_json::to_value(snapshot).unwrap();
+    assert_eq!(
+        output["thermal"]["throttling"],
+        input["thermal"]["throttling"]
+    );
+}
+
 fn ms(m: f64) -> Duration {
     Duration::from_secs_f64(m / 1000.0)
 }

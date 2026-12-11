@@ -1,6 +1,7 @@
 use super::fps::FpsStats;
 use crate::core::profile::ProfileMode;
 pub use crate::core::scaling::walt::WaltCard;
+use crate::core::telemetry::ThermalThrottling;
 use crate::core::telemetry::battery::BatterySnapshot;
 use crate::core::telemetry::cpu::{ClusterType, CpuSnapshot};
 use crate::core::telemetry::gpu::GpuSnapshot;
@@ -18,6 +19,8 @@ pub struct ThermalCard {
     pub battery_c: Option<f32>,
     #[serde(default)]
     pub sconfig_supported: bool,
+    #[serde(default)]
+    pub throttling: Option<ThermalThrottling>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -365,6 +368,7 @@ impl StatsSnapshot {
                 gpu_c: thermal.and_then(|t| t.gpu_temp_c),
                 battery_c: battery.temp_c,
                 sconfig_supported: crate::platform::thermal::sconfig_exists(),
+                throttling: thermal.and_then(|t| t.throttling),
             },
             battery: BatteryCard {
                 pct: battery.pct,

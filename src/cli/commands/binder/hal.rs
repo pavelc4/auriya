@@ -91,6 +91,35 @@ pub fn handle_thermal() -> Result<()> {
             println!("  GPU:        {}", fmt_temp(state.gpu_temp_c));
             println!("  Skin:       {}", fmt_temp(state.skin_temp_c));
             println!("  Throttling: {:?}", state.throttling);
+            let info = state.throttling_info;
+            for (label, active, severity, cooling, threshold) in [
+                (
+                    "CPU",
+                    info.cpu_throttled,
+                    info.cpu_severity,
+                    info.cpu_cooling_state,
+                    info.cpu_threshold_c,
+                ),
+                (
+                    "GPU",
+                    info.gpu_throttled,
+                    info.gpu_severity,
+                    info.gpu_cooling_state,
+                    info.gpu_threshold_c,
+                ),
+            ] {
+                let status = match active {
+                    Some(true) => "active",
+                    Some(false) => "inactive",
+                    None => "unavailable",
+                };
+                println!(
+                    "  {label} throttling: {status} (severity={severity:?}, cooling={cooling:?})"
+                );
+                if let Some(threshold) = threshold {
+                    println!("  {label} static hot threshold: {threshold:.1} C");
+                }
+            }
         }
         None => {
             println!("  Unavailable (Thermal HAL service not found or returned no readings)");

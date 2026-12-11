@@ -2,6 +2,7 @@ mod alloc;
 mod battery;
 mod binder;
 mod binder_game;
+mod binder_thermal;
 mod blacklist;
 mod bottleneck;
 mod buffer;

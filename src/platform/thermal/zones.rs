@@ -1,5 +1,6 @@
 use std::fs;
 
+pub use crate::core::telemetry::ThermalThrottling;
 use tracing::debug;
 
 const THERMAL_ZONES: &[(&str, &str)] = &[
@@ -28,6 +29,7 @@ const THERMAL_ZONES: &[(&str, &str)] = &[
 pub struct ThermalSnapshot {
     pub cpu_temp_c: Option<f32>,
     pub gpu_temp_c: Option<f32>,
+    pub throttling: Option<ThermalThrottling>,
 }
 
 impl ThermalSnapshot {
@@ -65,6 +67,7 @@ impl ThermalCollector {
                     return ThermalSnapshot {
                         cpu_temp_c: cpu,
                         gpu_temp_c: gpu,
+                        throttling: Some(hal.throttling_info),
                     };
                 }
                 if cpu.is_some() || gpu.is_some() {
@@ -72,6 +75,7 @@ impl ThermalCollector {
                     return ThermalSnapshot {
                         cpu_temp_c: cpu.or(sysfs.cpu_temp_c),
                         gpu_temp_c: gpu.or(sysfs.gpu_temp_c),
+                        throttling: Some(hal.throttling_info),
                     };
                 }
             }
@@ -84,6 +88,7 @@ impl ThermalCollector {
                 return ThermalSnapshot {
                     cpu_temp_c: snap.cpu_temp_c.or(sysfs.cpu_temp_c),
                     gpu_temp_c: snap.gpu_temp_c.or(sysfs.gpu_temp_c),
+                    throttling: None,
                 };
             }
         }
@@ -150,6 +155,7 @@ fn read_thermal_service() -> Option<ThermalSnapshot> {
         Some(ThermalSnapshot {
             cpu_temp_c,
             gpu_temp_c,
+            throttling: None,
         })
     } else {
         None
@@ -213,6 +219,7 @@ pub fn read_sysfs_zones_from(thermal_dir: &std::path::Path) -> ThermalSnapshot {
     ThermalSnapshot {
         cpu_temp_c,
         gpu_temp_c,
+        throttling: None,
     }
 }
 
@@ -225,12 +232,14 @@ mod tests {
         let snap = ThermalSnapshot {
             cpu_temp_c: Some(45.0),
             gpu_temp_c: Some(52.5),
+            throttling: None,
         };
         assert_eq!(snap.max_temp(), Some(52.5));
 
         let snap_cpu_only = ThermalSnapshot {
             cpu_temp_c: Some(40.0),
             gpu_temp_c: None,
+            throttling: None,
         };
         assert_eq!(snap_cpu_only.max_temp(), Some(40.0));
     }

@@ -37,8 +37,8 @@ pub use power_hal::{
 pub use statusbar::{collapse_panels, is_statusbar_locked, set_statusbar_lock};
 pub use surfaceflinger::{SurfaceFlingerFpsHandle, query_surfaceflinger_display_modes};
 pub use thermal_hal::{
-    TemperatureType, ThermalHalState, ThrottlingSeverity, cached_thermal_hal_state,
-    query_thermal_hal_temperatures, start_thermal_hal_watcher,
+    TemperatureType, ThermalHalState, ThermalThrottling, ThrottlingSeverity,
+    cached_thermal_hal_state, query_thermal_hal_temperatures, start_thermal_hal_watcher,
 };
 pub use toast::{show_toast, show_toast_with_duration};
 pub use touch::{is_high_touch_polling_rate_supported, set_high_touch_polling_rate};

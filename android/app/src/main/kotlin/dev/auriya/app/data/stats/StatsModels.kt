@@ -103,6 +103,19 @@ data class Thermal(
     val gpu_c: Float? = null,
     val battery_c: Float? = null,
     val sconfig_supported: Boolean = false,
+    val throttling: ThermalThrottling? = null,
+)
+
+@Immutable
+data class ThermalThrottling(
+    val cpu_throttled: Boolean? = null,
+    val gpu_throttled: Boolean? = null,
+    val cpu_severity: Int? = null,
+    val gpu_severity: Int? = null,
+    val cpu_cooling_state: Long? = null,
+    val gpu_cooling_state: Long? = null,
+    val cpu_threshold_c: Float? = null,
+    val gpu_threshold_c: Float? = null,
 )
 
 @Immutable
@@ -329,6 +342,18 @@ object StatsParser {
                                 null
                             },
                         sconfig_supported = thermalObj.optBoolean("sconfig_supported", false),
+                        throttling = thermalObj.optJSONObject("throttling")?.let { obj ->
+                            ThermalThrottling(
+                                cpu_throttled = if (obj.isNull("cpu_throttled")) null else obj.optBoolean("cpu_throttled"),
+                                gpu_throttled = if (obj.isNull("gpu_throttled")) null else obj.optBoolean("gpu_throttled"),
+                                cpu_severity = if (obj.isNull("cpu_severity")) null else obj.optInt("cpu_severity"),
+                                gpu_severity = if (obj.isNull("gpu_severity")) null else obj.optInt("gpu_severity"),
+                                cpu_cooling_state = if (obj.isNull("cpu_cooling_state")) null else obj.optLong("cpu_cooling_state"),
+                                gpu_cooling_state = if (obj.isNull("gpu_cooling_state")) null else obj.optLong("gpu_cooling_state"),
+                                cpu_threshold_c = if (obj.isNull("cpu_threshold_c")) null else obj.optDouble("cpu_threshold_c").toFloat(),
+                                gpu_threshold_c = if (obj.isNull("gpu_threshold_c")) null else obj.optDouble("gpu_threshold_c").toFloat(),
+                            )
+                        },
                     )
                 } else {
                     Thermal()

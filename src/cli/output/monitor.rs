@@ -207,6 +207,16 @@ fn format_temp_line(snap: &StatsSnapshot) -> String {
     if let Some(b) = snap.thermal.battery_c {
         parts.push(format!("Bat: {b:.0}°C"));
     }
+    if let Some(throttling) = snap.thermal.throttling {
+        for (label, active) in [
+            ("CPU", throttling.cpu_throttled),
+            ("GPU", throttling.gpu_throttled),
+        ] {
+            if active == Some(true) {
+                parts.push(format!("{label} throttled"));
+            }
+        }
+    }
     if parts.is_empty() {
         "--".to_owned()
     } else {

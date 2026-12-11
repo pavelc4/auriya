@@ -5,6 +5,20 @@ pub use crate::platform::thermal::zones as thermal;
 
 use crate::platform::cpu::ceiling::CoreLayout;
 
+/// CPU/GPU mitigation reported by Thermal HAL; missing values mean unavailable evidence.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ThermalThrottling {
+    pub cpu_throttled: Option<bool>,
+    pub gpu_throttled: Option<bool>,
+    pub cpu_severity: Option<i32>,
+    pub gpu_severity: Option<i32>,
+    pub cpu_cooling_state: Option<u64>,
+    pub gpu_cooling_state: Option<u64>,
+    pub cpu_threshold_c: Option<f32>,
+    pub gpu_threshold_c: Option<f32>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct TelemetrySnapshot {
     pub cpu: Option<cpu::CpuSnapshot>,
