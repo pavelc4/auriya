@@ -405,15 +405,65 @@ fn test_flock_guard_prevents_concurrent_lock() {
     let lock_path = dir.path().join("auriya.lock");
 
     let guard = FlockGuard::acquire_at(&lock_path).expect("first flock acquire must succeed");
-    let conflict = FlockGuard::acquire_at(&lock_path);
+    let expected_pid = std::process::id().to_string();
+    assert_eq!(fs::read_to_string(&lock_path).unwrap().trim(), expected_pid);
+
+    let conflict = FlockGuard::acquire_at(&lock_path)
+        .err()
+        .expect("second concurrent flock acquire must fail");
+    let msg = format!("{conflict:#}");
     assert!(
-        conflict.is_err(),
-        "second concurrent flock acquire must fail"
+        msg.contains(&format!("PID={expected_pid}")),
+        "conflict message should report holder PID, got: {msg}"
     );
     drop(guard);
 
     let reacquired = FlockGuard::acquire_at(&lock_path);
     assert!(reacquired.is_ok(), "lock must be acquirable after drop");
+}
+
+#[test]
+fn test_flock_guard_distinguishes_io_error_and_empty_holder_conflict() {
+    let dir = tempdir().unwrap();
+
+    // Opening a directory with write access fails with an OS I/O error (EISDIR),
+    // which must not be misreported as another running daemon holding a lock.
+    let io_err = FlockGuard::acquire_at(dir.path())
+        .err()
+        .expect("locking a directory path must fail with an I/O error");
+    let io_msg = format!("{io_err:#}");
+    assert!(
+        !io_msg.contains("already holds") && !io_msg.contains("already running"),
+        "I/O error was misclassified as lock conflict: {io_msg}"
+    );
+
+    // An external empty lock held by another File triggers conflict without a PID.
+    let empty_lock_path = dir.path().join("empty.lock");
+    let raw_holder = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&empty_lock_path)
+        .unwrap();
+    raw_holder.try_lock().unwrap();
+
+    let empty_conflict = FlockGuard::acquire_at(&empty_lock_path)
+        .err()
+        .expect("locked empty file must fail");
+    let empty_msg = format!("{empty_conflict:#}");
+    assert!(
+        empty_msg.contains("already holds"),
+        "empty conflict should report 'already holds', got: {empty_msg}"
+    );
+    raw_holder.unlock().unwrap();
+    drop(raw_holder);
+
+    let reacquired = FlockGuard::acquire_at(&empty_lock_path);
+    assert!(
+        reacquired.is_ok(),
+        "empty lock must be acquirable after raw_holder unlock/drop"
+    );
 }
 
 #[test]

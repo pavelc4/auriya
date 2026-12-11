@@ -1,12 +1,11 @@
 //! Single-instance locking, async-signal-safe crash markers, and unclean exit recovery.
 
 use core::fmt::Write as _;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 use crate::common::{
     ALIVE_MARKER_FILE, DROPBOX_DIR, LOCK_FILE, LOG_DIR, LOG_FILE, SIGNAL_MARKER_FILE,
@@ -16,6 +15,8 @@ use crate::core::logger::{
 };
 
 /// Exclusive non-blocking file lock preventing concurrent daemon instances from fighting over sysfs.
+/// Explicitly unlocks on drop so a concurrent `fork()` + `exec` window cannot pin the open file
+/// description lock after the guard drops.
 pub struct FlockGuard {
     file: File,
 }
@@ -26,7 +27,7 @@ impl FlockGuard {
         Self::acquire_at(LOCK_FILE)
     }
 
-    /// Acquire an exclusive advisory lock at `path`.
+    /// Acquire an exclusive non-blocking advisory lock at `path`.
     pub fn acquire_at<P: AsRef<Path>>(path: P) -> Result<Self> {
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
@@ -39,21 +40,25 @@ impl FlockGuard {
             .truncate(false)
             .open(path)?;
 
-        // SAFETY: `file.as_raw_fd()` is an open descriptor owned by `file`.
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        if rc != 0 {
-            let holder = fs::read_to_string(path).unwrap_or_default();
-            let holder = holder.trim();
-            if holder.is_empty() {
-                bail!(
-                    "Another auriya daemon instance already holds {}",
-                    path.display()
-                );
-            } else {
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
+                let holder = fs::read_to_string(path).unwrap_or_default();
+                let holder = holder.trim();
+                if holder.is_empty() {
+                    bail!(
+                        "Another auriya daemon instance already holds {}",
+                        path.display()
+                    );
+                }
                 bail!(
                     "Another auriya daemon instance is already running (PID={holder}, lock={})",
                     path.display()
                 );
+            }
+            Err(TryLockError::Error(err)) => {
+                return Err(err)
+                    .with_context(|| format!("Failed to acquire lock at {}", path.display()));
             }
         }
 
@@ -66,10 +71,7 @@ impl FlockGuard {
 
 impl Drop for FlockGuard {
     fn drop(&mut self) {
-        // SAFETY: `self.file.as_raw_fd()` remains valid until `self.file` drops after this call.
-        unsafe {
-            libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
-        }
+        let _ = self.file.unlock();
     }
 }
 
