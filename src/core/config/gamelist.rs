@@ -1,7 +1,9 @@
 use anyhow::{Context, Result};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
-#[derive(Debug, Clone)]
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
 pub enum TargetFpsConfig {
     Single(u32),
     Array(Vec<u32>),
@@ -10,64 +12,6 @@ pub enum TargetFpsConfig {
 impl Default for TargetFpsConfig {
     fn default() -> Self {
         Self::Single(60)
-    }
-}
-
-impl<'de> Deserialize<'de> for TargetFpsConfig {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        use serde::de::{self, Visitor};
-
-        struct TargetFpsVisitor;
-
-        impl<'de> Visitor<'de> for TargetFpsVisitor {
-            type Value = TargetFpsConfig;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                formatter.write_str("a single FPS value or an array of FPS values")
-            }
-
-            fn visit_u64<E>(self, v: u64) -> std::result::Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(TargetFpsConfig::Single(v as u32))
-            }
-
-            fn visit_i64<E>(self, v: i64) -> std::result::Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(TargetFpsConfig::Single(v as u32))
-            }
-
-            fn visit_seq<A>(self, mut seq: A) -> std::result::Result<Self::Value, A::Error>
-            where
-                A: de::SeqAccess<'de>,
-            {
-                let mut values = Vec::new();
-                while let Some(v) = seq.next_element::<u32>()? {
-                    values.push(v);
-                }
-                Ok(TargetFpsConfig::Array(values))
-            }
-        }
-
-        deserializer.deserialize_any(TargetFpsVisitor)
-    }
-}
-
-impl Serialize for TargetFpsConfig {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match self {
-            Self::Single(v) => serializer.serialize_u32(*v),
-            Self::Array(arr) => arr.serialize(serializer),
-        }
     }
 }
 

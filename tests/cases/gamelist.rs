@@ -140,3 +140,78 @@ fn test_load_all_from_recovers_on_corrupted_gamelist() {
     assert_eq!(settings.daemon.default_mode, "fast");
     assert!(gamelist.game.is_empty());
 }
+
+#[derive(Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+struct TargetFpsWrapper {
+    #[serde(default)]
+    target_fps: Option<TargetFpsConfig>,
+}
+
+#[test]
+fn test_target_fps_config_toml_json_roundtrip_and_default() {
+    assert_eq!(TargetFpsConfig::default(), TargetFpsConfig::Single(60));
+
+    let omitted: TargetFpsWrapper = toml::from_str("").unwrap();
+    assert_eq!(omitted.target_fps, None);
+
+    let single_toml = "target_fps = 90\n";
+    let parsed_single: TargetFpsWrapper = toml::from_str(single_toml).unwrap();
+    assert_eq!(parsed_single.target_fps, Some(TargetFpsConfig::Single(90)));
+    assert_eq!(toml::to_string(&parsed_single).unwrap(), single_toml);
+
+    let array_toml = "target_fps = [60, 90, 120]\n";
+    let parsed_array: TargetFpsWrapper = toml::from_str(array_toml).unwrap();
+    assert_eq!(
+        parsed_array.target_fps,
+        Some(TargetFpsConfig::Array(vec![60, 90, 120]))
+    );
+    assert_eq!(toml::to_string(&parsed_array).unwrap(), array_toml);
+
+    let json_single: TargetFpsConfig = serde_json::from_str("120").unwrap();
+    assert_eq!(json_single, TargetFpsConfig::Single(120));
+    assert_eq!(serde_json::to_string(&json_single).unwrap(), "120");
+
+    let json_array: TargetFpsConfig = serde_json::from_str("[45,60]").unwrap();
+    assert_eq!(json_array, TargetFpsConfig::Array(vec![45, 60]));
+    assert_eq!(serde_json::to_string(&json_array).unwrap(), "[45,60]");
+
+    assert_eq!(
+        parsed_single
+            .target_fps
+            .as_ref()
+            .unwrap()
+            .to_buffer_config()
+            .as_slice(),
+        &[90]
+    );
+    assert_eq!(
+        parsed_array
+            .target_fps
+            .unwrap()
+            .into_buffer_config()
+            .as_slice(),
+        &[60, 90, 120]
+    );
+}
+
+#[test]
+fn test_target_fps_config_bounds_and_rejects_negative_or_overflow() {
+    let min_val: TargetFpsWrapper = toml::from_str("target_fps = 0").unwrap();
+    assert_eq!(min_val.target_fps, Some(TargetFpsConfig::Single(0)));
+
+    let max_toml = format!("target_fps = {}", u32::MAX);
+    let max_val: TargetFpsWrapper = toml::from_str(&max_toml).unwrap();
+    assert_eq!(max_val.target_fps, Some(TargetFpsConfig::Single(u32::MAX)));
+
+    let max_json: TargetFpsConfig = serde_json::from_str(&u32::MAX.to_string()).unwrap();
+    assert_eq!(max_json, TargetFpsConfig::Single(u32::MAX));
+
+    assert!(toml::from_str::<TargetFpsWrapper>("target_fps = -1").is_err());
+    assert!(toml::from_str::<TargetFpsWrapper>("target_fps = [-1]").is_err());
+    assert!(serde_json::from_str::<TargetFpsConfig>("-1").is_err());
+
+    let overflow = (u64::from(u32::MAX) + 1).to_string();
+    assert!(toml::from_str::<TargetFpsWrapper>(&format!("target_fps = {overflow}")).is_err());
+    assert!(toml::from_str::<TargetFpsWrapper>(&format!("target_fps = [{overflow}]")).is_err());
+    assert!(serde_json::from_str::<TargetFpsConfig>(&overflow).is_err());
+}
