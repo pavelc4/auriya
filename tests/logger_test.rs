@@ -278,6 +278,100 @@ fn test_filter_renderer_maps_keeps_only_graphics_and_engine_libs() {
 }
 
 #[test]
+fn test_dropbox_utc_stamp_deterministic_calendar_and_ordering() {
+    use auriya::core::logger::dropbox::format_utc_stamp_ms_at;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let at = |secs: u64, millis: u64| {
+        UNIX_EPOCH + Duration::from_secs(secs) + Duration::from_millis(millis)
+    };
+
+    // Epoch and pre-epoch fallback
+    assert_eq!(format_utc_stamp_ms_at(UNIX_EPOCH), "19700101_000000_000");
+    assert_eq!(
+        format_utc_stamp_ms_at(UNIX_EPOCH - Duration::from_secs(10)),
+        "19700101_000000_000"
+    );
+
+    // Millisecond precision & zero-padding (truncation, not rounding)
+    assert_eq!(format_utc_stamp_ms_at(at(0, 5)), "19700101_000000_005");
+    assert_eq!(format_utc_stamp_ms_at(at(0, 42)), "19700101_000000_042");
+    assert_eq!(
+        format_utc_stamp_ms_at(UNIX_EPOCH + Duration::from_micros(999_999)),
+        "19700101_000000_999"
+    );
+
+    // Day rollover: 2024-03-01 23:59:59.999 -> 2024-03-02 00:00:00.000 UTC
+    // 2024-03-01T23:59:59Z = 1709337599
+    let day_end = at(1_709_337_599, 999);
+    let day_next = at(1_709_337_600, 0);
+    assert_eq!(format_utc_stamp_ms_at(day_end), "20240301_235959_999");
+    assert_eq!(format_utc_stamp_ms_at(day_next), "20240302_000000_000");
+
+    // Leap year: 2024-02-28 -> 2024-02-29 -> 2024-03-01
+    // 2024-02-28T23:59:59Z = 1709164799
+    assert_eq!(
+        format_utc_stamp_ms_at(at(1_709_164_799, 500)),
+        "20240228_235959_500"
+    );
+    assert_eq!(
+        format_utc_stamp_ms_at(at(1_709_164_800, 0)),
+        "20240229_000000_000"
+    );
+    assert_eq!(
+        format_utc_stamp_ms_at(at(1_709_251_199, 999)),
+        "20240229_235959_999"
+    );
+    assert_eq!(
+        format_utc_stamp_ms_at(at(1_709_251_200, 1)),
+        "20240301_000000_001"
+    );
+
+    // Non-leap year: 2023-02-28 -> 2023-03-01
+    // 2023-02-28T23:59:59Z = 1677628799
+    assert_eq!(
+        format_utc_stamp_ms_at(at(1_677_628_799, 999)),
+        "20230228_235959_999"
+    );
+    assert_eq!(
+        format_utc_stamp_ms_at(at(1_677_628_800, 0)),
+        "20230301_000000_000"
+    );
+
+    // Non-leap century year: 2100-02-28 -> 2100-03-01
+    // 2100-02-28T23:59:59Z = 4107542399
+    assert_eq!(
+        format_utc_stamp_ms_at(at(4_107_542_399, 0)),
+        "21000228_235959_000"
+    );
+    assert_eq!(
+        format_utc_stamp_ms_at(at(4_107_542_400, 0)),
+        "21000301_000000_000"
+    );
+
+    // Year-end rollover: 2023-12-31 23:59:59.999 -> 2024-01-01 00:00:00.000 UTC
+    // 2023-12-31T23:59:59Z = 1704067199
+    let year_end = at(1_704_067_199, 999);
+    let year_next = at(1_704_067_200, 0);
+    assert_eq!(format_utc_stamp_ms_at(year_end), "20231231_235959_999");
+    assert_eq!(format_utc_stamp_ms_at(year_next), "20240101_000000_000");
+
+    // Lexicographical sorting preserves chronological order
+    let stamps = [
+        format_utc_stamp_ms_at(UNIX_EPOCH),
+        format_utc_stamp_ms_at(at(0, 5)),
+        format_utc_stamp_ms_at(at(0, 42)),
+        format_utc_stamp_ms_at(at(1_677_628_800, 0)),
+        format_utc_stamp_ms_at(year_end),
+        format_utc_stamp_ms_at(year_next),
+        format_utc_stamp_ms_at(day_end),
+        format_utc_stamp_ms_at(day_next),
+        format_utc_stamp_ms_at(at(4_107_542_400, 0)),
+    ];
+    assert!(stamps.is_sorted());
+}
+
+#[test]
 fn test_dropbox_store_fifo_retention_and_cooldown() {
     let dir = tempdir().unwrap();
     let store = DropboxStore::new(dir.path(), 3);
