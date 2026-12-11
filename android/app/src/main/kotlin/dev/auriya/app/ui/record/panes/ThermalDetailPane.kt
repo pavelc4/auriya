@@ -8,7 +8,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -25,14 +24,27 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.auriya.app.R
 import dev.auriya.app.data.stats.Thermal
-import dev.auriya.app.ui.theme.ExpTitleTypography
+import dev.auriya.app.data.stats.ThermalThrottling
+import dev.auriya.app.data.stats.ThrottlingStatus
+import dev.auriya.app.data.stats.headroomC
+import dev.auriya.app.data.stats.maxTemperatureC
+import dev.auriya.app.data.stats.thermalThresholdC
+import dev.auriya.app.data.stats.thresholdProgress
+import dev.auriya.app.data.stats.throttlingStatus
+import dev.auriya.app.ui.record.components.ThrottlingStatusBadge
+import dev.auriya.app.ui.record.components.color
+import dev.auriya.app.ui.record.components.labelRes
+import dev.auriya.app.ui.theme.AuriyaTokens
+import dev.auriya.app.ui.theme.AuriyaTheme
 
 @Composable
 fun ThermalDetailPane(
@@ -53,12 +65,11 @@ fun ThermalDetailPane(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // 1. Thermal Insight Card (XKM Wavy Circle Style)
-            item {
+            item(key = "thermal_insight", contentType = "insight") {
                 ThermalInsightCard(thermal = thermal)
             }
 
-            // 2. Thermal Headroom & Characteristics (Compact & Uniform)
-            item {
+            item(key = "thermal_characteristics_label", contentType = "section_label") {
                 Text(
                     text = stringResource(R.string.record_sec_thermal_characteristics),
                     style = MaterialTheme.typography.labelSmall,
@@ -68,47 +79,12 @@ fun ThermalDetailPane(
                 )
             }
 
-            item {
-                val maxTemp = listOfNotNull(thermal.cpu_c, thermal.battery_c).maxOrNull() ?: 0f
-                val headroom = (85f - maxTemp).coerceAtLeast(0f)
-
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    ThermalCharacteristicCard(
-                        title = stringResource(R.string.record_thermal_headroom),
-                        value = if (maxTemp > 0f) "+%.1f°C".format(headroom) else "--",
-                        desc = stringResource(R.string.record_thermal_headroom_desc),
-                        icon = Icons.Outlined.Shield,
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                    )
-                    ThermalCharacteristicCard(
-                        title = stringResource(R.string.record_cooling_profile),
-                        value =
-                            when {
-                                maxTemp >= 70f -> "Throttled"
-                                maxTemp >= 50f -> "Active Load"
-                                else -> "Nominal"
-                            },
-                        desc = stringResource(R.string.record_governor_state),
-                        icon = Icons.Outlined.Air,
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                    )
-                }
+            item(key = "thermal_characteristics", contentType = "characteristics") {
+                ThermalCharacteristics(thermal = thermal)
             }
 
             // 3. Sensor Zones Breakdown
-            item {
+            item(key = "thermal_zones_label", contentType = "section_label") {
                 Text(
                     text = stringResource(R.string.record_sec_sensor_zones),
                     style = MaterialTheme.typography.labelSmall,
@@ -118,24 +94,37 @@ fun ThermalDetailPane(
                 )
             }
 
-            if (thermal.cpu_c != null) {
-                item {
+            if (thermal.cpu_c?.isFinite() == true) {
+                item(key = "cpu_temperature", contentType = "sensor") {
                     SensorDetailCard(
                         title = stringResource(R.string.record_cpu_processor),
                         temp = thermal.cpu_c,
                         icon = Icons.Outlined.Memory,
-                        desc = "Primary core cluster junction • Target < 75°C",
+                        desc = stringResource(R.string.record_cpu_sensor_desc),
+                        threshold = thermal.throttling?.cpu_threshold_c,
                     )
                 }
             }
 
-            if (thermal.battery_c != null) {
-                item {
+            if (thermal.gpu_c?.isFinite() == true) {
+                item(key = "gpu_temperature", contentType = "sensor") {
+                    SensorDetailCard(
+                        title = stringResource(R.string.record_gpu_processor),
+                        temp = thermal.gpu_c,
+                        icon = Icons.Outlined.DeveloperBoard,
+                        desc = stringResource(R.string.record_gpu_sensor_desc),
+                        threshold = thermal.throttling?.gpu_threshold_c,
+                    )
+                }
+            }
+
+            if (thermal.battery_c?.isFinite() == true) {
+                item(key = "battery_temperature", contentType = "sensor") {
                     SensorDetailCard(
                         title = stringResource(R.string.record_battery_cell),
                         temp = thermal.battery_c,
                         icon = Icons.Outlined.BatteryChargingFull,
-                        desc = "Lithium cell core pack • Safe range < 45°C",
+                        desc = stringResource(R.string.record_battery_sensor_desc),
                     )
                 }
             }
@@ -151,37 +140,9 @@ fun ThermalInsightCard(
     thermal: Thermal,
     modifier: Modifier = Modifier,
 ) {
-    val maxTemp = listOfNotNull(thermal.cpu_c, thermal.battery_c).maxOrNull() ?: 0f
-
-    val (badgeText, badgeContainerColor, badgeContentColor) =
-        when {
-            maxTemp <= 0f -> {
-                Triple(
-                    "STANDBY",
-                    MaterialTheme.colorScheme.surfaceContainerHighest,
-                    MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            maxTemp >= 70f -> {
-                Triple("THROTTLING", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-            }
-
-            maxTemp >= 50f -> {
-                Triple("ELEVATED", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
-            }
-
-            else -> {
-                Triple("OPTIMAL", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-        }
-
-    val primaryColor =
-        when {
-            maxTemp >= 70f -> MaterialTheme.colorScheme.error
-            maxTemp >= 50f -> MaterialTheme.colorScheme.tertiary
-            else -> MaterialTheme.colorScheme.primary
-        }
+    val maxTemp = thermal.maxTemperatureC()
+    val status = thermal.throttlingStatus()
+    val primaryColor = status.color()
 
     Card(
         modifier = modifier.fillMaxWidth().animateContentSize(),
@@ -196,9 +157,10 @@ fun ThermalInsightCard(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             // Header: Icon + Title + Status Badge
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            FlowRow(
+                itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AuriyaTokens.padding.small),
+                verticalArrangement = Arrangement.spacedBy(AuriyaTokens.padding.smaller),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -230,32 +192,20 @@ fun ThermalInsightCard(
                     )
                 }
 
-                // Badge (Pushed to Right)
-                Surface(
-                    color = badgeContainerColor,
-                    shape = CircleShape,
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeContentColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        fontSize = 11.sp,
-                    )
-                }
+                ThrottlingStatusBadge(status = status)
             }
 
             // Content: Wavy Circular Gauge + Stats Column
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(AuriyaTokens.padding.normal),
             ) {
                 // Wavy Circular Temperature Gauge (Tighter wave)
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(136.dp),
+                    modifier = Modifier.size(136.dp * LocalDensity.current.fontScale.coerceAtMost(2f)),
                 ) {
                     // Background Track
                     WavyCircularProgressIndicator(
@@ -267,10 +217,8 @@ fun ThermalInsightCard(
                         frequency = 12,
                     )
 
-                    // Active Progress (scaled to 0-85°C max)
-                    val progressFraction = (maxTemp / 85f).coerceIn(0.05f, 1f)
                     WavyCircularProgressIndicator(
-                        progress = if (maxTemp > 0f) progressFraction else 0f,
+                        progress = thermal.thresholdProgress() ?: 0f,
                         modifier = Modifier.fillMaxSize(),
                         color = primaryColor,
                         strokeWidth = 12.dp,
@@ -283,13 +231,10 @@ fun ThermalInsightCard(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            text = if (maxTemp > 0f) "%.1f°C".format(maxTemp) else "--",
-                            style =
-                                ExpTitleTypography.titleLarge.copy(
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = primaryColor,
-                                ),
+                            text = maxTemp?.let { "%.1f°C".format(it) } ?: "--",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Black,
+                            color = primaryColor,
                         )
                         Text(
                             text = stringResource(R.string.record_peak_sensor),
@@ -304,24 +249,23 @@ fun ThermalInsightCard(
                 // Stats Column (CPU Junction, Battery Cell, Thermal State)
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.widthIn(min = 120.dp).weight(1f),
                 ) {
                     ThermalInsightItem(
-                        label = "CPU Junction",
-                        value = if (thermal.cpu_c != null) "%.1f°C".format(thermal.cpu_c) else "--",
+                        label = stringResource(R.string.record_cpu_processor),
+                        value = thermal.cpu_c?.takeIf { it.isFinite() }?.let { "%.1f°C".format(it) } ?: "--",
                         icon = Icons.Outlined.Memory,
-                        color =
-                            if (thermal.cpu_c != null &&
-                                thermal.cpu_c >= 70f
-                            ) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
+                        color = thermal.throttling?.cpu_throttled.throttlingStatus().color(),
                     )
                     ThermalInsightItem(
-                        label = "Battery Cell",
-                        value = if (thermal.battery_c != null) "%.1f°C".format(thermal.battery_c) else "--",
+                        label = stringResource(R.string.record_gpu_processor),
+                        value = thermal.gpu_c?.takeIf { it.isFinite() }?.let { "%.1f°C".format(it) } ?: "--",
+                        icon = Icons.Outlined.DeveloperBoard,
+                        color = thermal.throttling?.gpu_throttled.throttlingStatus().color(),
+                    )
+                    ThermalInsightItem(
+                        label = stringResource(R.string.record_battery_cell),
+                        value = thermal.battery_c?.takeIf { it.isFinite() }?.let { "%.1f°C".format(it) } ?: "--",
                         icon = Icons.Outlined.BatteryChargingFull,
                         color =
                             if (thermal.battery_c != null &&
@@ -333,14 +277,8 @@ fun ThermalInsightCard(
                             },
                     )
                     ThermalInsightItem(
-                        label = "Thermal State",
-                        value =
-                            when {
-                                maxTemp >= 70f -> "Throttling"
-                                maxTemp >= 50f -> "Elevated Load"
-                                maxTemp > 0f -> "Optimal"
-                                else -> "Standby"
-                            },
+                        label = stringResource(R.string.record_thermal_throttling),
+                        value = stringResource(status.labelRes()),
                         icon = Icons.Outlined.DeviceThermostat,
                         color = primaryColor,
                     )
@@ -541,6 +479,41 @@ fun ThermalInsightItem(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun ThermalCharacteristics(
+    thermal: Thermal,
+    modifier: Modifier = Modifier,
+) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtMost(2f)
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AuriyaTokens.padding.small),
+        verticalArrangement = Arrangement.spacedBy(AuriyaTokens.padding.small),
+    ) {
+        ThermalCharacteristicCard(
+            title = stringResource(R.string.record_thermal_headroom),
+            value = thermal.headroomC()?.let { "+%.1f°C".format(it) } ?: stringResource(R.string.record_thermal_unavailable),
+            desc = stringResource(R.string.record_hal_headroom_desc),
+            icon = Icons.Outlined.Shield,
+            modifier = Modifier.widthIn(min = 150.dp * fontScale).weight(1f).fillMaxRowHeight(),
+        )
+        ThermalCharacteristicCard(
+            title = stringResource(R.string.record_cooling_profile),
+            value = stringResource(thermal.throttlingStatus().coolingProfileLabelRes()),
+            desc = stringResource(R.string.record_thermal_hal),
+            icon = Icons.Outlined.Air,
+            modifier = Modifier.widthIn(min = 150.dp * fontScale).weight(1f).fillMaxRowHeight(),
+        )
+    }
+}
+
+internal fun ThrottlingStatus.coolingProfileLabelRes(): Int = when (this) {
+    ThrottlingStatus.ACTIVE -> R.string.record_cooling_throttled
+    ThrottlingStatus.INACTIVE -> R.string.record_cooling_nominal
+    ThrottlingStatus.UNAVAILABLE -> R.string.record_thermal_unavailable
+}
+
+@Composable
 private fun ThermalCharacteristicCard(
     title: String,
     value: String,
@@ -549,55 +522,47 @@ private fun ThermalCharacteristicCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(AuriyaTokens.rounding.largeIncreased),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) {},
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(AuriyaTokens.padding.normal),
+            verticalArrangement = Arrangement.spacedBy(AuriyaTokens.padding.smallest),
         ) {
-            // Icon with Badge
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(AuriyaTokens.iconSize.large),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(AuriyaTokens.iconSize.medium),
                     )
                 }
             }
 
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(AuriyaTokens.padding.smallest))
 
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Black,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = desc,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -610,6 +575,7 @@ private fun SensorDetailCard(
     icon: ImageVector,
     desc: String,
     modifier: Modifier = Modifier,
+    threshold: Float? = null,
 ) {
     val tempColor =
         when {
@@ -677,15 +643,95 @@ private fun SensorDetailCard(
                 )
             }
 
-            // Material Design 3 Wavy Linear Progress Bar
-            WavyLinearProgressIndicator(
-                progress = (temp / 85f).coerceIn(0.05f, 1f),
-                color = tempColor,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                strokeWidth = 4.dp,
-                amplitude = 2.2.dp,
-                wavelength = 28.dp,
+            threshold.thermalThresholdC()?.let { limit ->
+                WavyLinearProgressIndicator(
+                    progress = (temp / limit).coerceIn(0f, 1f),
+                    color = tempColor,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    strokeWidth = 4.dp,
+                    amplitude = 2.2.dp,
+                    wavelength = 28.dp,
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Thermal light phone", widthDp = 360, heightDp = 900)
+@Preview(name = "Thermal dark phone", widthDp = 360, heightDp = 900, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Thermal expanded", widthDp = 640, heightDp = 900)
+@Preview(name = "Thermal large text", widthDp = 360, heightDp = 900, fontScale = 2f)
+@Composable
+private fun ThermalDetailPreview() {
+    AuriyaTheme {
+        ThermalDetailPane(thermal = previewThermal())
+    }
+}
+
+private fun previewThermal() =
+    Thermal(
+        cpu_c = 80f,
+        gpu_c = 88f,
+        battery_c = 36f,
+        throttling = ThermalThrottling(
+            cpu_throttled = false,
+            gpu_throttled = true,
+            cpu_severity = 0,
+            gpu_severity = 2,
+            cpu_cooling_state = 0,
+            gpu_cooling_state = 3,
+            cpu_threshold_c = 95f,
+            gpu_threshold_c = 90f,
+        ),
+    )
+
+@Preview(name = "Thermal unavailable", widthDp = 360, heightDp = 900)
+@Composable
+private fun ThermalUnavailablePreview() {
+    AuriyaTheme {
+        ThermalDetailPane(thermal = Thermal())
+    }
+}
+
+@Preview(name = "Thermal characteristics light", widthDp = 360)
+@Preview(name = "Thermal characteristics dark", widthDp = 360, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Thermal characteristics expanded", widthDp = 640)
+@Preview(name = "Thermal characteristics large text", widthDp = 360, fontScale = 2f)
+@Composable
+private fun ThermalCharacteristicsPreview() {
+    AuriyaTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            ThermalCharacteristics(
+                thermal = previewThermal(),
+                modifier = Modifier.padding(AuriyaTokens.padding.normal),
             )
+        }
+    }
+}
+
+@Preview(name = "Thermal characteristics nominal", widthDp = 360, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ThermalCharacteristicsNominalPreview() {
+    AuriyaTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            ThermalCharacteristics(
+                thermal = Thermal(
+                    cpu_c = 57.7f,
+                    gpu_c = 50f,
+                    throttling = ThermalThrottling(cpu_throttled = false, gpu_throttled = false, cpu_threshold_c = 95f, gpu_threshold_c = 95f),
+                ),
+                modifier = Modifier.padding(AuriyaTokens.padding.normal),
+            )
+        }
+    }
+}
+
+@Preview(name = "Thermal characteristics unavailable", widthDp = 360, fontScale = 2f)
+@Composable
+private fun ThermalCharacteristicsUnavailablePreview() {
+    AuriyaTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            ThermalCharacteristics(thermal = Thermal(), modifier = Modifier.padding(AuriyaTokens.padding.normal))
         }
     }
 }

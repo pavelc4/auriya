@@ -22,6 +22,7 @@ import dev.auriya.app.data.stats.Battery
 import dev.auriya.app.data.stats.Cpu
 import dev.auriya.app.data.stats.Gpu
 import dev.auriya.app.data.stats.Thermal
+import dev.auriya.app.data.stats.throttlingStatus
 import dev.auriya.app.ui.theme.AuriyaTheme
 import kotlin.math.roundToInt
 
@@ -310,6 +311,20 @@ fun ThermalTelemetryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.record_thermal_throttling),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ThrottlingStatusBadge(status = thermal.throttlingStatus())
             }
 
             Row(

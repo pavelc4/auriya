@@ -119,7 +119,7 @@ fun ProfileActionsBottomSheet(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = stringResource(R.string.games_reset_defaults_desc),
+                                text = stringResource(R.string.games_reset_tuning_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

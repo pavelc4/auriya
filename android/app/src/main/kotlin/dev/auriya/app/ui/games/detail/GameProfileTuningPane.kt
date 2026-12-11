@@ -17,13 +17,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.auriya.app.R
 import dev.auriya.app.ui.components.StatusBadge
 import dev.auriya.app.ui.components.StatusTone
 import dev.auriya.app.ui.components.rememberSyncedSliderState
 import dev.auriya.app.ui.theme.AuriyaTokens
+import dev.auriya.app.ui.theme.AuriyaTheme
 import kotlin.math.roundToInt
 
 @Composable
@@ -222,10 +227,13 @@ fun SliderRow(
     range: ClosedFloatingPointRange<Float>,
     steps: Int,
     valueLabel: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
 ) {
     Column(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .padding(horizontal = AuriyaTokens.padding.normal, vertical = AuriyaTokens.padding.small),
         verticalArrangement = Arrangement.spacedBy(AuriyaTokens.padding.smallest),
@@ -237,14 +245,27 @@ fun SliderRow(
         ) {
             Text(
                 text = title,
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
             )
             StatusBadge(label = valueLabel, tone = StatusTone.PRIMARY)
         }
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         val sliderState = rememberSyncedSliderState(value = value, valueRange = range, steps = steps)
         Slider(
             state = sliderState,
+            enabled = enabled,
+            modifier = Modifier.semantics {
+                contentDescription = title
+                stateDescription = valueLabel
+            },
             onValueChange = { newValue ->
                 sliderState.value = newValue
                 onChange(newValue)
@@ -256,6 +277,62 @@ fun SliderRow(
                     activeTrackColor = MaterialTheme.colorScheme.primary,
                 ),
         )
+    }
+}
+
+internal fun supportsNativeFpsCap(sdkInt: Int): Boolean = sdkInt >= 34
+
+internal fun nativeFpsCapOptions(selectedCap: Int?, supportedRates: List<Int>): List<Int?> =
+    listOf<Int?>(null) + (listOf(30, 45, 60, 90, 120) + supportedRates + listOfNotNull(selectedCap))
+        .filter { it > 0 }
+        .distinct()
+        .sorted()
+
+@Composable
+fun NativeFpsCapRow(
+    selectedCap: Int?,
+    supportedRates: List<Int>,
+    enabled: Boolean,
+    onSelect: (Int?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val options = remember(selectedCap, supportedRates) { nativeFpsCapOptions(selectedCap, supportedRates) }
+    var sliderIndex by remember(options, selectedCap) {
+        mutableFloatStateOf(options.indexOf(selectedCap).coerceAtLeast(0).toFloat())
+    }
+    val previewCap = options[sliderIndex.roundToInt().coerceIn(0, options.lastIndex)]
+    SliderRow(
+        title = stringResource(R.string.games_native_fps_cap),
+        subtitle = stringResource(if (enabled) R.string.games_native_fps_cap_desc else R.string.games_native_fps_cap_unavailable),
+        value = sliderIndex,
+        onChange = { sliderIndex = it },
+        onValueChangeFinished = {
+            val index = sliderIndex.roundToInt().coerceIn(0, options.lastIndex)
+            sliderIndex = index.toFloat()
+            onSelect(options[index])
+        },
+        range = 0f..options.lastIndex.toFloat(),
+        steps = options.size - 2,
+        valueLabel = previewCap?.let { "$it FPS" } ?: stringResource(R.string.games_native_fps_cap_off),
+        enabled = enabled,
+        modifier = modifier,
+    )
+}
+
+@Preview(name = "FPS cap light phone", widthDp = 360)
+@Preview(name = "FPS cap dark phone", widthDp = 360, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "FPS cap expanded", widthDp = 640)
+@Preview(name = "FPS cap large text", widthDp = 360, fontScale = 2f)
+@Composable
+private fun NativeFpsCapPreview() {
+    AuriyaTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column {
+                NativeFpsCapRow(selectedCap = null, supportedRates = emptyList(), enabled = true, onSelect = {})
+                NativeFpsCapRow(selectedCap = 40, supportedRates = listOf(60, 120), enabled = true, onSelect = {})
+                NativeFpsCapRow(selectedCap = 60, supportedRates = emptyList(), enabled = false, onSelect = {})
+            }
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package dev.auriya.app.ui.games
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -56,6 +57,7 @@ fun GameProfileScreen(
     var selectedMode by remember(game.packageName, game.mode) { mutableStateOf(game.mode ?: "performance") }
     var selectedGov by remember(game.packageName, initialGov) { mutableStateOf(initialGov) }
     var targetFps by remember(game.packageName, game.targetFps) { mutableStateOf(game.targetFps?.toFloat() ?: 60f) }
+    var fpsCap by remember(game.packageName, game.fpsCap) { mutableStateOf(game.fpsCap) }
     var refreshRate by remember(game.packageName, game.refreshRate) { mutableStateOf(game.refreshRate?.toFloat() ?: 0f) }
     var enableDnd by remember(game.packageName, game.enableDnd) { mutableStateOf(game.enableDnd) }
     var selectedThermal by remember(game.packageName, game.thermalPreset) { mutableStateOf(game.thermalPreset ?: "default") }
@@ -93,6 +95,7 @@ fun GameProfileScreen(
         gov: String = selectedGov,
         thermal: String = selectedThermal,
         fps: Float = targetFps,
+        cap: Int? = fpsCap,
         refresh: Float = refreshRate,
         dnd: Boolean = enableDnd,
         wifi: Boolean = wifiLock,
@@ -106,6 +109,7 @@ fun GameProfileScreen(
         selectedGov = gov
         selectedThermal = thermal
         targetFps = fps
+        fpsCap = cap
         refreshRate = refresh
         enableDnd = dnd
         wifiLock = wifi
@@ -120,7 +124,7 @@ fun GameProfileScreen(
                 cpuGovernor = gov,
                 enableDnd = dnd,
                 targetFps = fps.toInt(),
-                fpsCap = game.fpsCap,
+                fpsCap = cap,
                 refreshRate = if (refresh.toInt() == 0) null else refresh.toInt(),
                 mode = mode,
                 thermalPreset = if (thermal == "default") null else thermal,
@@ -173,6 +177,7 @@ fun GameProfileScreen(
                     gov = defaultGov,
                     thermal = "default",
                     fps = 60f,
+                    cap = null,
                     refresh = 0f,
                     dnd = true,
                     wifi = true,
@@ -229,12 +234,6 @@ fun GameProfileScreen(
                     GameProfileHeroHeader(
                         label = appLabel,
                         iconBitmap = iconBitmap,
-                        mode = selectedMode,
-                        targetFps = targetFps.toInt(),
-                        dnd = enableDnd,
-                        gov = selectedGov,
-                        wifiLock = wifiLock,
-                        touchBoost = touchBoost,
                     )
                 }
 
@@ -244,7 +243,7 @@ fun GameProfileScreen(
                 }
 
                 item(key = "sec_perf_list", contentType = "expressive_list") {
-                    ExpressiveList(count = if (thermalAvailable) 5 else 4) { index ->
+                    ExpressiveList(count = if (thermalAvailable) 6 else 5) { index ->
                         when (index) {
                             0 -> {
                                 ProfileModeRow(
@@ -262,7 +261,7 @@ fun GameProfileScreen(
 
                             2 -> {
                                 SliderRow(
-                                    title = stringResource(R.string.games_target_fps),
+                                    title = stringResource(R.string.games_fas_target_fps),
                                     value = targetFps,
                                     onChange = { targetFps = it },
                                     onValueChangeFinished = { updateAndSave(fps = targetFps) },
@@ -273,6 +272,15 @@ fun GameProfileScreen(
                             }
 
                             3 -> {
+                                NativeFpsCapRow(
+                                    selectedCap = fpsCap,
+                                    supportedRates = supportedRefreshRates,
+                                    enabled = supportsNativeFpsCap(Build.VERSION.SDK_INT),
+                                    onSelect = { updateAndSave(cap = it) },
+                                )
+                            }
+
+                            4 -> {
                                 RefreshRateRow(
                                     selectedRate = refreshRate.toInt().takeIf { it > 0 },
                                     supportedRates = supportedRefreshRates,
@@ -282,7 +290,7 @@ fun GameProfileScreen(
                                 )
                             }
 
-                            4 -> {
+                            5 -> {
                                 if (thermalAvailable) {
                                     ThermalRow(
                                         selected = selectedThermal,
