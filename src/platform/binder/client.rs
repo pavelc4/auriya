@@ -36,7 +36,7 @@ impl BinderClient {
 
     fn probe_connection() -> bool {
         // Ensure ProcessState is initialized before accessing hub
-        if !super::ensure_initialized() {
+        if !super::ensure_initialized() || !rsbinder::ProcessState::is_initialized() {
             tracing::debug!(target: "auriya::binder", "ProcessState::init_default failed (non-binder host environment)");
             return false;
         }
