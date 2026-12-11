@@ -43,14 +43,8 @@ impl PidTracker {
         if pid <= 0 {
             return None;
         }
-        #[cfg(target_arch = "aarch64")]
-        const NR: i64 = 434;
-        #[cfg(target_arch = "x86_64")]
-        const NR: i64 = 439;
-        #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
-        const NR: i64 = 434;
-
-        let ret = unsafe { libc::syscall(NR, pid as libc::pid_t, 0) };
+        // SAFETY: `SYS_pidfd_open` takes `(pid_t, flags=0)` and returns an owned fd on success.
+        let ret = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) };
         if ret < 0 {
             return None;
         }
