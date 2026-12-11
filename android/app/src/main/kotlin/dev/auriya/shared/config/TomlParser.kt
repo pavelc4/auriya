@@ -220,6 +220,7 @@ object TomlParser {
         var currentGov = ""
         var currentDnd = false
         var currentFps: Int? = null
+        var currentFpsCap: Int? = null
         var currentRate: Int? = null
         var currentMode: String? = null
         var currentThermal: String? = null
@@ -238,6 +239,7 @@ object TomlParser {
                         cpuGovernor = currentGov.ifEmpty { "schedutil" },
                         enableDnd = currentDnd,
                         targetFps = currentFps,
+                        fpsCap = currentFpsCap,
                         refreshRate = currentRate,
                         mode = currentMode,
                         thermalPreset = currentThermal,
@@ -262,6 +264,7 @@ object TomlParser {
                 currentGov = ""
                 currentDnd = false
                 currentFps = null
+                currentFpsCap = null
                 currentRate = null
                 currentMode = null
                 currentThermal = null
@@ -284,6 +287,7 @@ object TomlParser {
                 "cpu_governor" -> currentGov = parseStringValue(value)
                 "enable_dnd" -> currentDnd = value.toBooleanStrictOrNull() ?: false
                 "target_fps" -> currentFps = value.toIntOrNull()
+                "fps_cap" -> currentFpsCap = value.toIntOrNull()?.takeIf { it > 0 }
                 "refresh_rate" -> currentRate = value.toIntOrNull()
                 "mode" -> currentMode = parseStringValue(value)
                 "thermal_preset" -> currentThermal = parseStringValue(value)
@@ -309,6 +313,9 @@ object TomlParser {
                 append("enable_dnd = ").append(game.enableDnd).append("\n")
                 if (game.targetFps != null) {
                     append("target_fps = ").append(game.targetFps).append("\n")
+                }
+                if (game.fpsCap != null) {
+                    append("fps_cap = ").append(game.fpsCap).append("\n")
                 }
                 if (game.refreshRate != null) {
                     append("refresh_rate = ").append(game.refreshRate).append("\n")

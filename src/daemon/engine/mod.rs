@@ -72,7 +72,7 @@ pub struct Daemon {
     pub(crate) actuator: crate::daemon::pipeline::actuator::ActuatorWorker,
     pub(crate) _sf_fps_handle: Option<crate::platform::binder::SurfaceFlingerFpsHandle>,
     pub(crate) adpf_session: Option<(i32, crate::platform::binder::PowerHintSession)>,
-    pub(crate) last_game_mode_pkg: Option<String>,
+    pub(crate) last_game_mode: Option<(String, i32)>,
     pub(crate) focus_transitions: VecDeque<(u64, String)>,
     pub(crate) expected_game_governor: Option<String>,
     pub(crate) last_clobber_check_ms: u64,
@@ -237,7 +237,7 @@ impl Daemon {
             actuator: crate::daemon::pipeline::actuator::ActuatorWorker::spawn(),
             _sf_fps_handle: sf_fps_handle,
             adpf_session: None,
-            last_game_mode_pkg: None,
+            last_game_mode: None,
             focus_transitions: VecDeque::with_capacity(16),
             expected_game_governor: None,
             last_clobber_check_ms: 0,
@@ -434,16 +434,15 @@ impl Daemon {
         true
     }
 
-    pub(crate) fn shutdown_cleanup(&mut self) {
+    pub(crate) async fn shutdown_cleanup(&mut self) {
         debug!(target: "auriya::daemon", "Releasing overrides for graceful shutdown");
         self.adpf_session = None;
-        if let Some(pkg) = self.last_game_mode_pkg.take() {
-            let _ = crate::platform::binder::set_game_mode(
-                &pkg,
-                crate::platform::binder::GameMode::Standard,
-                0,
-            );
+        if let Some((pkg, user_id)) = self.last_game_mode.take() {
+            self.actuator
+                .send_game(crate::daemon::pipeline::actuator::ActuatorCmd::EndGame { pkg, user_id })
+                .await;
         }
+        self.actuator.drain_game_session().await;
         self.vendor_lock.unlock_all();
         self.ceiling_controller.restore();
         self.ceiling_controller.online_all();

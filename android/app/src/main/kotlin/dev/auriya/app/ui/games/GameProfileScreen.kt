@@ -120,6 +120,7 @@ fun GameProfileScreen(
                 cpuGovernor = gov,
                 enableDnd = dnd,
                 targetFps = fps.toInt(),
+                fpsCap = game.fpsCap,
                 refreshRate = if (refresh.toInt() == 0) null else refresh.toInt(),
                 mode = mode,
                 thermalPreset = if (thermal == "default") null else thermal,

@@ -48,13 +48,13 @@ pub enum BinderCommands {
         pid: Option<i32>,
     },
 
-    #[command(about = "Query or set Android GameManager mode and resolution scaling")]
+    #[command(about = "Query or set Android GameManager mode, FPS cap, and resolution scaling")]
     Game {
-        #[arg(help = "Sub-action: get, set, or scale")]
+        #[arg(help = "Sub-action: get, set, fps, or scale")]
         action: String,
         #[arg(help = "Android application package name")]
         package: String,
-        #[arg(help = "Game mode (standard, performance, battery, custom) or scale (0.3..=1.0)")]
+        #[arg(help = "Game mode, scale (0.3..=1.0), or FPS cap (0 disables)")]
         value: Option<String>,
         #[arg(
             long,
@@ -220,6 +220,8 @@ pub enum Commands {
         mode: Option<ProfileMode>,
         #[arg(long, help = "Single target FPS (e.g. 60, 90, 120)")]
         fps: Option<u32>,
+        #[arg(long, help = "Native Android FPS cap (0 disables; requires Android 14+)", value_parser = clap::value_parser!(u32).range(0..=i32::MAX as i64))]
+        fps_cap: Option<u32>,
         #[arg(long, help = "Comma-separated adaptive FPS targets (e.g. 60,90,120)")]
         fps_array: Option<String>,
         #[arg(long, help = "Display refresh rate override in Hz")]

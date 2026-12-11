@@ -19,7 +19,7 @@ pub const HELP: &str = "CMDS:
         - SET_GOVERNOR <governor>
         - ADD_GAME <pkg>
         - REMOVE_GAME <pkg>
-        - UPDATE_GAME <pkg> [gov=..] [dnd=..] [fps=..] [rate=..] [mode=..] [fps_array=..]
+        - UPDATE_GAME <pkg> [gov=..] [dnd=..] [fps=..] [fps_cap=..] [rate=..] [mode=..] [fps_array=..]
         - WALT <STATUS|ON|OFF|AUTO>
 ";
 
@@ -93,6 +93,14 @@ impl FromStr for Command {
                         Some(("gov", v)) => update.governor = Some(v.to_string()),
                         Some(("dnd", v)) => update.dnd = v.parse::<bool>().ok(),
                         Some(("fps", v)) => update.target_fps = v.parse::<u32>().ok(),
+                        Some(("fps_cap", v)) => {
+                            let fps = v
+                                .parse::<u32>()
+                                .ok()
+                                .filter(|fps| *fps <= i32::MAX as u32)
+                                .ok_or("fps_cap must be an integer from 0 to 2147483647")?;
+                            update.fps_cap = Some(fps);
+                        }
                         Some(("fps_array", v)) => {
                             let arr: Vec<u32> =
                                 v.split(',').filter_map(|s| s.trim().parse().ok()).collect();

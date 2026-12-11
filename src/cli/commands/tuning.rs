@@ -26,6 +26,7 @@ pub struct GameUpdateArgs<'a> {
     pub package: &'a str,
     pub mode: Option<ProfileMode>,
     pub fps: Option<u32>,
+    pub fps_cap: Option<u32>,
     pub fps_array: Option<&'a str>,
     pub refresh_rate: Option<u32>,
     pub governor: Option<&'a str>,
@@ -43,6 +44,10 @@ pub async fn handle_update_game(client: &IpcClient, args: GameUpdateArgs<'_>) ->
     }
     if let Some(fps) = args.fps {
         cmd.push_str(&format!(" fps={fps}"));
+        changed = true;
+    }
+    if let Some(fps) = args.fps_cap {
+        cmd.push_str(&format!(" fps_cap={fps}"));
         changed = true;
     }
     if let Some(arr) = args.fps_array {
@@ -66,7 +71,7 @@ pub async fn handle_update_game(client: &IpcClient, args: GameUpdateArgs<'_>) ->
 
     if !changed {
         anyhow::bail!(
-            "no fields specified; pass at least one of --mode, --fps, --fps-array, --refresh-rate, --governor, --dnd"
+            "no fields specified; pass at least one of --mode, --fps, --fps-cap, --fps-array, --refresh-rate, --governor, --dnd"
         );
     }
 

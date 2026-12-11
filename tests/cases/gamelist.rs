@@ -1,6 +1,54 @@
 use auriya::core::config::gamelist::{GameList, GameProfile, GameProfileUpdate, TargetFpsConfig};
 
 #[test]
+fn test_native_fps_cap_survives_config_roundtrip() {
+    let input = "[[game]]\npackage = \"com.example.game\"\ncpu_governor = \"performance\"\nenable_dnd = false\nfps_cap = 60\n";
+    let parsed: GameList = toml::from_str(input).unwrap();
+    let json = serde_json::to_value(&parsed.game[0]).unwrap();
+    assert_eq!(json["fps_cap"], 60);
+    assert!(toml::to_string(&parsed).unwrap().contains("fps_cap = 60"));
+}
+
+#[test]
+fn test_native_fps_cap_validation_and_disabling() {
+    let base = "[[game]]\npackage = \"com.example.game\"\ncpu_governor = \"performance\"\nenable_dnd = false\n";
+    for value in ["-1", "2147483648", "60.5", "[60]"] {
+        assert!(toml::from_str::<GameList>(&format!("{base}fps_cap = {value}\n")).is_err());
+    }
+    let mut list: GameList = toml::from_str(&format!("{base}fps_cap = 0\n")).unwrap();
+    assert_eq!(list.game[0].fps_cap, None);
+    list.update(
+        "com.example.game",
+        GameProfileUpdate {
+            fps_cap: Some(60),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(list.game[0].fps_cap, Some(60));
+    assert!(
+        list.update(
+            "com.example.game",
+            GameProfileUpdate {
+                fps_cap: Some(u32::MAX),
+                ..Default::default()
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(list.game[0].fps_cap, Some(60));
+    list.update(
+        "com.example.game",
+        GameProfileUpdate {
+            fps_cap: Some(0),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(list.game[0].fps_cap, None);
+}
+
+#[test]
 fn test_gamelist_add_find_and_update() {
     let mut gl = GameList { game: Vec::new() };
 
@@ -9,6 +57,7 @@ fn test_gamelist_add_find_and_update() {
         cpu_governor: "schedutil".to_string(),
         enable_dnd: false,
         target_fps: None,
+        fps_cap: None,
         refresh_rate: None,
         mode: None,
         thermal_preset: None,
@@ -29,6 +78,7 @@ fn test_gamelist_add_find_and_update() {
         cpu_governor: "performance".to_string(),
         enable_dnd: true,
         target_fps: None,
+        fps_cap: None,
         refresh_rate: None,
         mode: None,
         thermal_preset: None,
@@ -46,6 +96,7 @@ fn test_gamelist_add_find_and_update() {
         governor: Some("performance".to_string()),
         dnd: Some(true),
         target_fps: Some(90),
+        fps_cap: Some(60),
         refresh_rate: Some(120),
         mode: Some("fast".to_string()),
         fps_array: None,
@@ -67,6 +118,7 @@ fn test_gamelist_add_find_and_update() {
     assert!(!found.wifi_lock);
     assert!(found.silence_vibrator);
     assert!(found.freeze_rotation);
+    assert_eq!(found.fps_cap, Some(60));
     match found.target_fps {
         Some(TargetFpsConfig::Single(fps)) => assert_eq!(fps, 90),
         _ => panic!("expected Single(90)"),
@@ -88,6 +140,7 @@ fn test_gamelist_remove() {
             cpu_governor: "performance".to_string(),
             enable_dnd: true,
             target_fps: None,
+            fps_cap: None,
             refresh_rate: None,
             mode: None,
             thermal_preset: None,

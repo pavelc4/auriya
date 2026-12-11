@@ -79,7 +79,7 @@ impl Daemon {
         if should_emit_exit_before_powersave(self.last.screen_awake) {
             self.emit_game_exit_if_needed();
         }
-        self.clear_game_binder_sessions();
+        self.clear_game_binder_sessions().await;
         if entering_powersave {
             self.sync_dnd(DndMode::All);
             self.actuator.send(ActuatorCmd::SetWifiLowLatency(false));
@@ -157,7 +157,7 @@ impl Daemon {
         self.last_fas_tuning_mode = None;
         self.fps_meter.clear();
         self.invalidate_tick_fps();
-        self.clear_game_binder_sessions();
+        self.clear_game_binder_sessions().await;
         self.sync_dnd(DndMode::All);
         self.actuator.send(ActuatorCmd::SetWifiLowLatency(false));
         self.actuator.send(ActuatorCmd::SetStatusbarLock(false));
@@ -209,7 +209,7 @@ impl Daemon {
         reason: &str,
     ) -> Result<()> {
         if self.last.pkg.as_deref() != Some(pkg) {
-            self.clear_game_binder_sessions();
+            self.clear_game_binder_sessions().await;
             self.vendor_lock.unlock_all();
             self.restore_thermal_default();
             self.last_fps_config = None;
@@ -364,11 +364,18 @@ impl Daemon {
                 .and_then(|fas| fas.try_lock().ok())
             {
                 f.set_package(pkg, primary_pid);
-                if let Some(cfg) = game_cfg
-                    && let Some(ref fps_cfg) = cfg.target_fps
-                {
-                    let buf_cfg = fps_cfg.to_buffer_config();
-                    f.set_target_fps_config(buf_cfg);
+                if let Some(cfg) = game_cfg {
+                    let buf_cfg = cfg
+                        .target_fps
+                        .as_ref()
+                        .map(|fps| fps.to_buffer_config())
+                        .or_else(|| cfg.fps_cap.map(crate::core::fas::buffer::TargetFps::Single));
+                    if let Some(mut buf_cfg) = buf_cfg {
+                        if let Some(cap) = cfg.fps_cap {
+                            buf_cfg.cap_at(cap);
+                        }
+                        f.set_target_fps_config(buf_cfg);
+                    }
                 }
             }
 
@@ -405,17 +412,26 @@ impl Daemon {
                 ProfileMode::Powersave => GameMode::Battery,
                 ProfileMode::Balance => GameMode::Standard,
             };
-            self.actuator.send(ActuatorCmd::SetGameMode {
-                pkg: pkg.to_owned(),
-                mode: game_mode,
-            });
-            match self.last_game_mode_pkg.as_mut() {
-                Some(existing) => {
-                    existing.clear();
-                    existing.push_str(pkg);
-                }
-                None => self.last_game_mode_pkg = Some(pkg.to_owned()),
+            let user_id = (uid / 100_000) as i32;
+            if self
+                .last_game_mode
+                .as_ref()
+                .is_some_and(|(last_pkg, last_user)| last_pkg != pkg || *last_user != user_id)
+                && let Some((pkg, user_id)) = self.last_game_mode.take()
+            {
+                self.actuator
+                    .send_game(ActuatorCmd::EndGame { pkg, user_id })
+                    .await;
             }
+            self.actuator
+                .send_game(ActuatorCmd::SetGameMode {
+                    pkg: pkg.to_owned(),
+                    mode: game_mode,
+                    user_id,
+                    fps_cap: game_cfg.and_then(|c| c.fps_cap),
+                })
+                .await;
+            self.last_game_mode = Some((pkg.to_owned(), user_id));
         }
 
         if self.last.profile_mode != Some(target_mode) {
@@ -665,13 +681,12 @@ impl Daemon {
         }
     }
 
-    fn clear_game_binder_sessions(&mut self) {
+    async fn clear_game_binder_sessions(&mut self) {
         self.adpf_session = None;
-        if let Some(pkg) = self.last_game_mode_pkg.take() {
-            self.actuator.send(ActuatorCmd::SetGameMode {
-                pkg,
-                mode: GameMode::Standard,
-            });
+        if let Some((pkg, user_id)) = self.last_game_mode.take() {
+            self.actuator
+                .send_game(ActuatorCmd::EndGame { pkg, user_id })
+                .await;
         }
     }
 

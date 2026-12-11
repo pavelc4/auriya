@@ -5,10 +5,10 @@ use anyhow::{Result, bail};
 
 use crate::cli::app::CliGameMode;
 use crate::platform::binder::{
-    BinderClient, GameMode, get_active_display_refresh_rate, get_game_mode,
+    BinderClient, GameMode, get_active_display_refresh_rate, get_game_mode, get_game_mode_info,
     get_user_preferred_display_mode, query_binder_display_modes, query_process_gpu_memory,
-    query_surfaceflinger_display_modes, query_thermal_hal_temperatures, set_game_mode,
-    set_game_resolution_scale,
+    query_surfaceflinger_display_modes, query_thermal_hal_temperatures, set_game_fps_cap,
+    set_game_mode, set_game_resolution_scale,
 };
 
 /// Manage Android GameManagerService (`IGameManagerService`) mode and resolution scaling.
@@ -22,6 +22,12 @@ pub fn handle_game(
         "get" | "status" => {
             let current = get_game_mode(package, 0)?;
             println!("GameManager ({package}): {current:?}");
+            if let Ok(Some(info)) = get_game_mode_info(package, 0) {
+                let config = info.custom.unwrap_or_default();
+                println!("  Custom FPS cap: {} (0 disables)", config.fps_override);
+                println!("  Custom scale: {:.2}", config.scaling_factor);
+                println!("  FPS override allowed: {}", info.fps_override_allowed);
+            }
         }
         "set" | "mode" => {
             let raw = value.unwrap_or("performance");
@@ -45,7 +51,17 @@ pub fn handle_game(
                 factor
             );
         }
-        other => bail!("unknown game action '{other}' (valid: get, set, scale)"),
+        "fps" => {
+            let fps = value
+                .and_then(|v| v.parse::<u32>().ok())
+                .filter(|fps| *fps <= i32::MAX as u32)
+                .ok_or_else(|| {
+                    anyhow::anyhow!("provide FPS from 0 to {} (0 disables)", i32::MAX)
+                })?;
+            set_game_fps_cap(package, fps, 0)?;
+            println!("GameManager custom FPS cap ({package}): {fps}");
+        }
+        other => bail!("unknown game action '{other}' (valid: get, set, fps, scale)"),
     }
     Ok(())
 }

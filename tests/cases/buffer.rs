@@ -194,3 +194,13 @@ fn running_sum_fps_matches_exact_deque_average_across_transitions() {
         }
     }
 }
+#[test]
+fn native_fps_cap_bounds_single_and_adaptive_fas_targets() {
+    use auriya::core::fas::buffer::TargetFps;
+    let mut single = TargetFps::Single(120);
+    single.cap_at(60);
+    assert_eq!(single.as_slice(), &[60]);
+    let mut adaptive = TargetFps::Array(vec![30, 45, 60, 90, 120]);
+    adaptive.cap_at(60);
+    assert_eq!(adaptive.as_slice(), &[30, 45, 60, 60, 60]);
+}

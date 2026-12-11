@@ -47,15 +47,24 @@ impl Daemon {
         let enable_dnd = is_game && global_dnd && game_cfg.map(|c| c.enable_dnd).unwrap_or(true);
 
         let is_floating = self.status_cache.is_floating();
-        let configured_fps = game_cfg.and_then(|c| c.target_fps.as_ref());
+        let fps_cap = game_cfg.and_then(|c| c.fps_cap);
+        let cap_target = fps_cap.map(crate::core::config::gamelist::TargetFpsConfig::Single);
+        let configured_fps = game_cfg
+            .and_then(|c| c.target_fps.as_ref())
+            .or(cap_target.as_ref());
 
         match (is_floating, configured_fps) {
             (true, _) => {
-                if self.last_fps_config.as_deref() != Some("floating_30") {
+                let target = fps_cap.unwrap_or(30).min(30);
+                let mut key_buf = crate::core::logger::StackWriter::<32>::new();
+                use core::fmt::Write as _;
+                let _ = write!(key_buf, "floating_{target}");
+                let key = core::str::from_utf8(key_buf.as_bytes()).unwrap_or("floating_30");
+                if self.last_fps_config.as_deref() != Some(key) {
                     let mut f = fas_arc.lock().await;
-                    f.set_target_fps_config(crate::core::fas::buffer::TargetFps::Single(30));
-                    self.last_fps_config = Some("floating_30".to_string());
-                    debug!(target: "auriya::fas", "Floating/freeform window detected for {}, capping FAS to 30 FPS", pkg);
+                    f.set_target_fps_config(crate::core::fas::buffer::TargetFps::Single(target));
+                    self.last_fps_config = Some(key.to_string());
+                    debug!(target: "auriya::fas", "Floating/freeform window detected for {}, capping FAS to {} FPS", pkg, target);
                 }
             }
             (false, Some(fps_cfg)) => {
@@ -71,12 +80,15 @@ impl Daemon {
                     if i > 0 {
                         let _ = key_buf.write_str(",");
                     }
-                    let _ = write!(key_buf, "{v}");
+                    let _ = write!(key_buf, "{}", fps_cap.map_or(*v, |cap| (*v).min(cap)));
                 }
                 if let Ok(key_str) = core::str::from_utf8(key_buf.as_bytes())
                     && self.last_fps_config.as_deref() != Some(key_str)
                 {
-                    let buf_cfg = fps_cfg.to_buffer_config();
+                    let mut buf_cfg = fps_cfg.to_buffer_config();
+                    if let Some(cap) = fps_cap {
+                        buf_cfg.cap_at(cap);
+                    }
                     let mut f = fas_arc.lock().await;
                     f.set_target_fps_config(buf_cfg);
                     self.last_fps_config = Some(key_str.to_string());

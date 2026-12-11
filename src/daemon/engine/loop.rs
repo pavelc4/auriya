@@ -133,7 +133,7 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
             _ = signal::ctrl_c() => {
                 info!(target: "auriya::daemon", "Daemon | Received Ctrl-C, shutting down");
                 let _ = shutdown_tx.send(true);
-                daemon.shutdown_cleanup();
+                daemon.shutdown_cleanup().await;
                 break;
             }
             _ = async {
@@ -144,7 +144,7 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
             } => {
                 info!(target: "auriya::daemon", "Daemon | Received SIGTERM, shutting down");
                 let _ = shutdown_tx.send(true);
-                daemon.shutdown_cleanup();
+                daemon.shutdown_cleanup().await;
                 break;
             }
             Some(ev) = event_rx.recv() => {
@@ -178,7 +178,7 @@ pub async fn run_with_config(cfg: DaemonConfig, filter_handle: ReloadHandle) -> 
                     DaemonEvent::ModuleUpdate => {
                         info!(target: "auriya::daemon", "Daemon | Module update staged, stopping gracefully");
                         let _ = shutdown_tx.send(true);
-                        daemon.shutdown_cleanup();
+                        daemon.shutdown_cleanup().await;
                         break;
                     }
                 }

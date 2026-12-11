@@ -3,6 +3,7 @@ package = "com.mobile.legends"
 cpu_governor = "performance"
 enable_dnd = true
 target_fps = 120
+fps_cap = 0
 refresh_rate = 120
 mode = "performance"
 wifi_lock = true

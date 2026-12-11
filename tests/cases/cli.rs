@@ -40,6 +40,7 @@ fn parses_all_new_cli_commands() {
             package,
             mode: Some(ProfileMode::Fast),
             fps: Some(120),
+            fps_cap: None,
             fps_array: None,
             refresh_rate: Some(120),
             governor: Some(gov),

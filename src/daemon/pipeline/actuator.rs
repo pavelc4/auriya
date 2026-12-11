@@ -8,7 +8,7 @@ use crate::platform::binder::{DndMode, GameMode, PowerMode};
 use tokio::sync::mpsc;
 
 /// Asynchronous command dispatched in FIFO order to the dedicated blocking actuator thread.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum ActuatorCmd {
     ApplyDnd(DndMode),
     ApplyRefreshRate(u32),
@@ -19,6 +19,15 @@ pub enum ActuatorCmd {
     SetGameMode {
         pkg: String,
         mode: GameMode,
+        user_id: i32,
+        fps_cap: Option<u32>,
+    },
+    EndGame {
+        pkg: String,
+        user_id: i32,
+    },
+    DrainGameSession {
+        done: tokio::sync::oneshot::Sender<bool>,
     },
     SilenceVibrator,
     FreezeRotation {
@@ -48,9 +57,11 @@ impl ActuatorWorker {
         let _ = std::thread::Builder::new()
             .name("auriya-actuator".to_string())
             .spawn(move || {
+                let mut fps_session = None;
                 while let Some(cmd) = rx.blocking_recv() {
-                    execute_cmd(cmd);
+                    execute_cmd(cmd, &mut fps_session);
                 }
+                restore_fps_session(&mut fps_session);
                 tracing::debug!(target: "auriya::daemon", "Actuator worker stopped cleanly");
             });
         Self { tx }
@@ -66,9 +77,46 @@ impl ActuatorWorker {
             );
         }
     }
+
+    pub async fn drain_game_session(&self) {
+        let (done, completed) = tokio::sync::oneshot::channel();
+        let drain = async {
+            self.tx
+                .send(ActuatorCmd::DrainGameSession { done })
+                .await
+                .ok()?;
+            completed.await.ok()
+        };
+        if !matches!(
+            tokio::time::timeout(std::time::Duration::from_secs(5), drain).await,
+            Ok(Some(true))
+        ) {
+            tracing::warn!(target: "auriya::binder", "GameManager session restoration did not finish before shutdown");
+        }
+    }
+
+    pub async fn send_game(&self, cmd: ActuatorCmd) {
+        if self.tx.send(cmd).await.is_err() {
+            tracing::warn!(target: "auriya::binder", "Actuator worker closed before GameManager command was queued");
+        }
+    }
 }
 
-fn execute_cmd(cmd: ActuatorCmd) {
+fn restore_fps_session(session: &mut Option<crate::platform::binder::GameFpsSession>) -> bool {
+    if let Some(active) = session.as_ref()
+        && let Err(error) = active.restore()
+    {
+        tracing::warn!(target: "auriya::binder", "Failed to restore GameManager FPS for {}: {error:#}", active.package);
+        return false;
+    }
+    *session = None;
+    true
+}
+
+fn execute_cmd(
+    cmd: ActuatorCmd,
+    fps_session: &mut Option<crate::platform::binder::GameFpsSession>,
+) {
     crate::core::logger::diag().set_in_flight_job(crate::daemon::diag::watchdog::JOB_ACTUATOR);
     struct WorkerGuard;
     impl Drop for WorkerGuard {
@@ -117,13 +165,57 @@ fn execute_cmd(cmd: ActuatorCmd) {
         ActuatorCmd::SetPowerMode(mode, enable) => {
             let _ = crate::platform::binder::set_power_mode(mode, enable);
         }
-        ActuatorCmd::SetGameMode { pkg, mode } => {
-            if let Err(e) = crate::platform::binder::set_game_mode(&pkg, mode, 0) {
+        ActuatorCmd::SetGameMode {
+            pkg,
+            mode,
+            user_id,
+            fps_cap,
+        } => {
+            if fps_session
+                .as_ref()
+                .is_some_and(|s| s.package != pkg || s.user_id != user_id || fps_cap.is_none())
+                && !restore_fps_session(fps_session)
+            {
+                return;
+            }
+            if let Some(fps) = fps_cap {
+                let result = (|| -> anyhow::Result<()> {
+                    if fps_session.is_none() {
+                        *fps_session = Some(crate::platform::binder::GameFpsSession::capture(
+                            &pkg, user_id,
+                        )?);
+                    }
+                    fps_session
+                        .as_ref()
+                        .expect("captured game session")
+                        .apply(fps)
+                })();
+                if let Err(error) = result {
+                    tracing::warn!(target: "auriya::binder", "Native FPS cap for {pkg} failed: {error:#}");
+                    restore_fps_session(fps_session);
+                }
+            } else if let Err(e) = crate::platform::binder::set_game_mode(&pkg, mode, user_id) {
                 tracing::debug!(
                     target: "auriya::binder",
                     "IGameManagerService set_game_mode({pkg}, {mode:?}) skipped: {e}"
                 );
             }
+        }
+        ActuatorCmd::EndGame { pkg, user_id } => {
+            if fps_session
+                .as_ref()
+                .is_some_and(|s| s.package == pkg && s.user_id == user_id)
+            {
+                restore_fps_session(fps_session);
+            } else if let Err(error) =
+                crate::platform::binder::set_game_mode(&pkg, GameMode::Standard, user_id)
+            {
+                tracing::debug!(target: "auriya::binder", "GameManager exit for {pkg} failed: {error:#}");
+            }
+        }
+        ActuatorCmd::DrainGameSession { done } => {
+            let restored = restore_fps_session(fps_session);
+            let _ = done.send(restored);
         }
         ActuatorCmd::SilenceVibrator => {
             let _ = crate::platform::binder::silence_vibrator();

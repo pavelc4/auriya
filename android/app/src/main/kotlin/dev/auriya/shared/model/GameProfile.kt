@@ -5,6 +5,7 @@ data class GameProfile(
     val cpuGovernor: String,
     val enableDnd: Boolean,
     val targetFps: Int? = null,
+    val fpsCap: Int? = null,
     val refreshRate: Int? = null,
     val mode: String? = null,
     val thermalPreset: String? = null,

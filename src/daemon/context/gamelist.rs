@@ -47,6 +47,7 @@ impl DaemonContext {
             cpu_governor: "performance".to_string(),
             enable_dnd: self.dnd_default,
             target_fps: None,
+            fps_cap: None,
             refresh_rate: None,
             mode: Some("performance".to_string()),
             thermal_preset: None,

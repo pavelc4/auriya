@@ -23,7 +23,11 @@ pub use display::{
     query_binder_display_modes, query_binder_supported_rates, start_display_event_watcher,
 };
 pub use dnd::{DndMode, apply_dnd};
-pub use game::{GameMode, get_game_mode, set_game_mode, set_game_resolution_scale};
+pub use game::{
+    GameFpsSession, GameMode, GameModeConfiguration, GameModeInfo, get_game_mode,
+    get_game_mode_info, set_game_fps_cap, set_game_mode, set_game_resolution_scale,
+    update_custom_game_mode_configuration,
+};
 pub use memtrack::{GpuMemoryUsage, MemtrackType, query_process_gpu_memory};
 pub use power::{is_interactive_binder, is_power_save_mode, set_power_save_mode_enabled};
 pub use power_hal::{

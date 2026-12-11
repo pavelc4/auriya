@@ -48,6 +48,8 @@ pub struct GameProfile {
     pub enable_dnd: bool,
     #[serde(default)]
     pub target_fps: Option<TargetFpsConfig>,
+    #[serde(default, deserialize_with = "deserialize_fps_cap")]
+    pub fps_cap: Option<u32>,
     #[serde(default)]
     pub refresh_rate: Option<u32>,
     #[serde(default)]
@@ -121,6 +123,9 @@ impl GameList {
     }
 
     pub fn update(&mut self, package: &str, upd: GameProfileUpdate) -> Result<()> {
+        if upd.fps_cap.is_some_and(|fps| fps > i32::MAX as u32) {
+            anyhow::bail!("FPS cap exceeds GameManager's maximum ({})", i32::MAX);
+        }
         let Some(profile) = self.game.iter_mut().find(|g| g.package == package) else {
             anyhow::bail!("Game {} not found", package);
         };
@@ -135,6 +140,9 @@ impl GameList {
             (Some(arr), _) => profile.target_fps = Some(TargetFpsConfig::Array(arr)),
             (None, Some(fps)) => profile.target_fps = Some(TargetFpsConfig::Single(fps)),
             (None, None) => {}
+        }
+        if let Some(fps) = upd.fps_cap {
+            profile.fps_cap = Some(fps).filter(|fps| *fps > 0);
         }
         if upd.refresh_rate.is_some() {
             profile.refresh_rate = upd.refresh_rate;
@@ -172,6 +180,7 @@ pub struct GameProfileUpdate {
     pub governor: Option<String>,
     pub dnd: Option<bool>,
     pub target_fps: Option<u32>,
+    pub fps_cap: Option<u32>,
     pub refresh_rate: Option<u32>,
     pub mode: Option<String>,
     pub fps_array: Option<Vec<u32>>,
@@ -182,4 +191,16 @@ pub struct GameProfileUpdate {
     pub power_hal: Option<bool>,
     pub silence_vibrator: Option<bool>,
     pub freeze_rotation: Option<bool>,
+}
+
+fn deserialize_fps_cap<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<u32>, D::Error> {
+    let fps = Option::<u32>::deserialize(deserializer)?;
+    if fps.is_some_and(|fps| fps > i32::MAX as u32) {
+        return Err(serde::de::Error::custom(
+            "fps_cap must fit a non-negative Android integer",
+        ));
+    }
+    Ok(fps.filter(|fps| *fps > 0))
 }

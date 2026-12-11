@@ -6,6 +6,47 @@ use auriya::platform::binder::{
 use tokio::sync::mpsc;
 
 #[test]
+fn test_cli_native_fps_cap_option() {
+    use auriya::cli::Cli;
+    use clap::Parser;
+
+    assert!(
+        Cli::try_parse_from([
+            "auriyactl",
+            "update-game",
+            "com.example.game",
+            "--fps-cap",
+            "60",
+        ])
+        .is_ok()
+    );
+    assert!(
+        Cli::try_parse_from([
+            "auriyactl",
+            "update-game",
+            "com.example.game",
+            "--fps-cap",
+            "2147483648"
+        ])
+        .is_err()
+    );
+}
+
+#[test]
+fn test_native_fps_cap_ipc_validation() {
+    use auriya::daemon::ipc::Command;
+    let parsed: Command = "UPDATE_GAME com.example.game fps_cap=60".parse().unwrap();
+    assert!(matches!(parsed, Command::UpdateGame { update, .. } if update.fps_cap == Some(60)));
+    for value in ["-1", "2147483648", "abc"] {
+        assert!(
+            format!("UPDATE_GAME com.example.game fps_cap={value}")
+                .parse::<Command>()
+                .is_err()
+        );
+    }
+}
+
+#[test]
 fn test_dnd_modes() {
     assert_eq!(DndMode::All as i32, 1);
     assert_eq!(DndMode::Priority as i32, 2);

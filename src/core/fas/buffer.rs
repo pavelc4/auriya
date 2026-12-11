@@ -14,6 +14,18 @@ impl Default for TargetFps {
 }
 
 impl TargetFps {
+    /// Keep FAS targets within a native FPS cap without changing adaptive target order.
+    pub fn cap_at(&mut self, cap: u32) {
+        match self {
+            Self::Single(fps) => *fps = (*fps).min(cap),
+            Self::Array(values) => {
+                for fps in values {
+                    *fps = (*fps).min(cap);
+                }
+            }
+        }
+    }
+
     pub fn as_slice(&self) -> &[u32] {
         match self {
             Self::Single(v) => std::slice::from_ref(v),
