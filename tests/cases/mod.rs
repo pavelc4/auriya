@@ -1,5 +1,6 @@
 mod alloc;
 mod battery;
+mod battery_cache;
 mod binder;
 mod binder_game;
 mod binder_thermal;
@@ -28,6 +29,7 @@ mod renderer_fallback;
 mod settings;
 mod soc_topologies;
 mod stats;
+mod stats_sampling;
 mod stream_parser;
 mod system_status;
 mod thermal;

@@ -72,7 +72,7 @@ impl DaemonContext {
                 .filter(|f| f.frames > 0),
             false => None,
         };
-        let bat = crate::core::telemetry::battery::snapshot();
+        let bat = crate::core::telemetry::battery::snapshot_cached().await;
         let uptime_secs = self.start_time.elapsed().as_secs();
 
         let display_hz = crate::platform::binder::get_active_display_refresh_rate();
@@ -161,7 +161,10 @@ impl DaemonContext {
 
         let response = crate::core::stats::ApiResponse::ok(snap);
         serde_json::to_string(&response)
-            .map(|json| format!("{json}\n"))
+            .map(|mut json| {
+                json.push('\n');
+                json
+            })
             .unwrap_or_else(|e| format!("ERR JSON {e:?}\n"))
     }
 
@@ -219,7 +222,7 @@ pub fn format_telemetry(st: &CurrentState) -> String {
         ));
     }
     if let Some(ref thermal) = st.thermal_telemetry {
-        let bat_c = crate::core::telemetry::battery::snapshot().temp_c;
+        let bat_c = crate::core::telemetry::battery::temperature_c();
         out.push_str(&format!(
             "TEMP_CPU={} TEMP_GPU={} TEMP_BAT={}\n",
             thermal

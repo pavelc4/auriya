@@ -12,6 +12,7 @@ pub async fn handle_client(stream: UnixStream, ctx: Arc<DaemonContext>) -> Resul
     let (r, mut w) = stream.into_split();
     let mut reader = BufReader::new(r);
     let mut line = String::new();
+    let mut sysfs_fps = None;
     w.write_all(b"OK AURIYA IPC\n").await?;
 
     while reader.read_line(&mut line).await? > 0 {
@@ -101,7 +102,8 @@ pub async fn handle_client(stream: UnixStream, ctx: Arc<DaemonContext>) -> Resul
                 w.write_all(ctx.get_supported_rates().as_bytes()).await?;
             }
             Command::GetStats => {
-                let json = ctx.build_stats_json().await;
+                let fps = sysfs_fps.get_or_insert_with(crate::core::fps::SysfsFpsReader::new);
+                let json = ctx.build_stats_json_live(500, None, Some(fps)).await;
                 w.write_all(json.as_bytes()).await?;
             }
             Command::StreamStats(interval_ms) => {

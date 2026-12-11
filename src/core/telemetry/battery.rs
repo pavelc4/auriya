@@ -2,14 +2,15 @@
 //
 // Unlike DnD / refresh-rate (which must go through the companion because they
 // need Android framework APIs), battery data lives in sysfs, so the root daemon
-// reads it directly — same as CPU/GPU/thermal. Stateless: called on demand by
-// the IPC `GET_STATS` handler, not on the per-tick hot path.
+// reads it directly. IPC clients share a 150 ms cache; diagnostics can request
+// uncached readings without changing the daemon's telemetry cadence.
 //
 // Standard node: /sys/class/power_supply/battery/{capacity,temp,current_now,
 // voltage_now,status,health}. Every field is best-effort — a missing or
 // unparsable node degrades that field to `None`, never fails the snapshot.
 
 use std::fs;
+use std::time::{Duration, Instant};
 
 const CAPACITY_PATH: &str = "/sys/class/power_supply/battery/capacity";
 const TEMP_PATH: &str = "/sys/class/power_supply/battery/temp";
@@ -18,7 +19,7 @@ const VOLTAGE_NOW_PATH: &str = "/sys/class/power_supply/battery/voltage_now";
 const STATUS_PATH: &str = "/sys/class/power_supply/battery/status";
 const HEALTH_PATH: &str = "/sys/class/power_supply/battery/health";
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct BatterySnapshot {
     /// Charge level, 0–100 %.
     pub pct: Option<u8>,
@@ -35,6 +36,53 @@ pub struct BatterySnapshot {
     pub status: Option<String>,
     /// e.g. "Good" / "Overheat".
     pub health: Option<String>,
+}
+
+/// Shares battery readings for at most 150 ms without extending their lifetime on cache hits.
+#[derive(Default)]
+pub struct BatteryCache {
+    sample: Option<(Instant, BatterySnapshot)>,
+}
+
+impl BatteryCache {
+    /// Return a sample only while its acquisition time is less than 150 ms old.
+    pub fn get(&self, now: Instant) -> Option<BatterySnapshot> {
+        let (at, sample) = self.sample.as_ref()?;
+        (now.checked_duration_since(*at)? < Duration::from_millis(150)).then(|| sample.clone())
+    }
+
+    /// Replace expired data, including unavailable fields, with one fresh reading.
+    pub fn get_or_refresh(
+        &mut self,
+        now: Instant,
+        read: impl FnOnce() -> BatterySnapshot,
+    ) -> BatterySnapshot {
+        if let Some(sample) = self.get(now) {
+            return sample;
+        }
+        let sample = read();
+        self.sample = Some((now, sample.clone()));
+        sample
+    }
+}
+
+/// Reuse a recent battery sample or read slow power-supply nodes off the async runtime.
+pub async fn snapshot_cached() -> BatterySnapshot {
+    static CACHE: tokio::sync::Mutex<BatteryCache> =
+        tokio::sync::Mutex::const_new(BatteryCache { sample: None });
+    let mut cache = CACHE.lock().await;
+    let now = Instant::now();
+    if let Some(sample) = cache.get(now) {
+        return sample;
+    }
+    // Keep concurrent readers waiting asynchronously while one worker refreshes the sample.
+    let sample = tokio::task::spawn_blocking(snapshot)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::debug!(target: "auriya::telemetry", "Battery sampling worker failed: {error}");
+            BatterySnapshot::default()
+        });
+    cache.get_or_refresh(now, || sample)
 }
 
 fn read_i32(path: &str) -> Option<i32> {
@@ -84,9 +132,14 @@ pub fn parse_temp_c(raw: i32) -> Option<f32> {
     None
 }
 
+/// Read only battery temperature when the other power-supply fields are not needed.
+pub fn temperature_c() -> Option<f32> {
+    read_i32(TEMP_PATH).and_then(parse_temp_c)
+}
+
 pub fn snapshot() -> BatterySnapshot {
     let pct = read_i32(CAPACITY_PATH).and_then(|v| u8::try_from(v.clamp(0, 100)).ok());
-    let temp_c = read_i32(TEMP_PATH).and_then(parse_temp_c);
+    let temp_c = temperature_c();
     // current_now / voltage_now are in µA / µV.
     let current_ma = read_i32(CURRENT_NOW_PATH).map(|ua| ua / 1000);
     let voltage_v =
