@@ -1268,9 +1268,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rsbinder"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84d63b04a19ed999413ffab1932b036459758d508d23f66af4e21a94f2dc84bc"
+checksum = "aa14f357bbbccdaf29655c6b53d558b9016c5ba6dd13e007aef647be8786e9f1"
 dependencies = [
  "async-trait",
  "libc",
@@ -1287,9 +1287,9 @@ dependencies = [
 
 [[package]]
 name = "rsbinder-aidl"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e647413107ff20551759ac4bbe4970a020664ff554851b993e2f2b8b290e44cd"
+checksum = "9b92e4cdcdbe0b1fc427a12361d3306340f60a957539326dcfe600186573b614"
 dependencies = [
  "miette",
  "pest",
@@ -1301,9 +1301,9 @@ dependencies = [
 
 [[package]]
 name = "rsbinder-fmq"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68f6f74e8e00d079ef7c0ae0f6a59939d0256816d92e2c67d9e112fd63daee69"
+checksum = "5d1f6f7ebf25a4795f5ec6debeb6fe481c80a0a7e461d38c779854554426d589"
 dependencies = [
  "libc",
  "log",
@@ -1312,9 +1312,9 @@ dependencies = [
 
 [[package]]
 name = "rsbinder-macros"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "551ef606aa183c6cc7612db37b83492149ac8da63e5489e1b7d456c708d29662"
+checksum = "d0b069fcfb0930439dee359c3d46b79a8f7769559c71cecceccda7b4b1f9bff4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1324,9 +1324,9 @@ dependencies = [
 
 [[package]]
 name = "rsproperties"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e92cdbbe82223006ba7f16e6178dd9b24fbb967d000a096e8dc4129560d7ab41"
+checksum = "1170f2bc5c40fc656d215aec11601e772bc9e4adbcf52504d6849673261048b1"
 dependencies = [
  "log",
  "pretty-hex",
@@ -1705,9 +1705,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
@@ -1793,9 +1793,9 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tracing"
-version = "0.1.44"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
  "pin-project-lite",
  "tracing-attributes",
@@ -1804,13 +1804,13 @@ dependencies = [
 
 [[package]]
 name = "tracing-attributes"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da"
+checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1836,9 +1836,9 @@ dependencies = [
 
 [[package]]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
  "matchers",
  "nu-ansi-term",
