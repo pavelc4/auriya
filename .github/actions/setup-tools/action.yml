@@ -27,9 +27,8 @@ runs:
       run: rustup default nightly-x86_64-unknown-linux-gnu
       shell: bash
 
-    - name: Install bpf-linker (prebuilt binary)
-      run: |
-        curl -sL "https://github.com/aya-rs/bpf-linker/releases/download/v0.11.0/bpf-linker-x86_64-unknown-linux-musl.tar.zst" | tar --zstd -x -C "${HOME}/.cargo/bin"
+    - name: Install latest bpf-linker
+      run: cargo install bpf-linker --locked
       shell: bash
 
     - name: Install cargo-ndk

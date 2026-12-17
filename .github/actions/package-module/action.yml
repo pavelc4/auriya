@@ -3,9 +3,9 @@ description: Package Auriya module with ultra compression
 
 inputs:
   build_type:
-    description: "Type of build (debug or release)"
+    description: "Type of build (nightly or release)"
     required: false
-    default: "debug"
+    default: "nightly"
 
 outputs:
   zip_name:

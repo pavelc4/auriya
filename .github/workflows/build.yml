@@ -19,7 +19,7 @@ env:
   BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
   CHAT_ID: ${{ secrets.CHAT_ID }}
   BUILD_TYPE: ${{ github.event_name == 'schedule' && 'Nightly' || (inputs.variant == 'Release' && 'Release' || 'Nightly') }}
-  PACKAGE_BUILD_TYPE: ${{ inputs.variant == 'Release' && 'release' || 'debug' }}
+  PACKAGE_BUILD_TYPE: ${{ inputs.variant == 'Release' && 'release' || 'nightly' }}
 
 jobs:
   setup:
