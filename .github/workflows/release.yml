@@ -18,12 +18,14 @@ env:
   CARGO_TERM_COLOR: always
   BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
   CHAT_ID: ${{ secrets.CHAT_ID }}
+  BUILD_TYPE: Release
 
 jobs:
   setup:
     runs-on: ubuntu-24.04
     outputs:
       notify_message_id: ${{ steps.notify_start.outputs.message_id }}
+      notify_started_at: ${{ steps.notify_start.outputs.started_at }}
       release_tag: ${{ steps.resolve_version.outputs.release_tag }}
       release_version: ${{ steps.resolve_version.outputs.release_version }}
     steps:
@@ -37,7 +39,10 @@ jobs:
         with:
           bot_token: ${{ secrets.BOT_TOKEN }}
           chat_id: ${{ secrets.CHAT_ID }}
+          api_id: ${{ secrets.TG_API_ID }}
+          api_hash: ${{ secrets.TG_API_HASH }}
           type: start
+          build_type: ${{ env.BUILD_TYPE }}
       - name: Configure Git for Private Deps
         run: |
           git config --global credential.helper store
@@ -183,6 +188,7 @@ jobs:
           path: |
             build/release/*.zip
             build/release/*.sha256
+            build/release/auriya-app.apk
           compression-level: 0
 
   release:
@@ -244,18 +250,15 @@ jobs:
         with:
           bot_token: ${{ secrets.BOT_TOKEN }}
           chat_id: ${{ secrets.CHAT_ID }}
+          api_id: ${{ secrets.TG_API_ID }}
+          api_hash: ${{ secrets.TG_API_HASH }}
           type: complete
+          build_type: ${{ env.BUILD_TYPE }}
           zip_file: build/release/${{ needs.package.outputs.zip_name }}
+          apk_file: build/release/auriya-app.apk
+          sha_file: build/release/${{ needs.package.outputs.sha_name }}
           delete_message_id: ${{ needs.setup.outputs.notify_message_id }}
-          caption: |
-            <blockquote expandable><b>Auriya v${{ needs.package.outputs.version }} Released</b>
-            Performance optimizer daemon and native manager app for Android.</blockquote>
-
-            <b>Source:</b> <a href="https://github.com/${{ github.repository }}/releases/tag/${{ needs.setup.outputs.release_tag }}">GitHub Release</a>
-            <b>Type:</b> <code>Release</code>
-            <b>Version:</b> <code>v${{ needs.package.outputs.version }}</code> (<code>${{ needs.package.outputs.version_code }}</code>)
-            <b>Size:</b> <code>${{ needs.package.outputs.zip_size }}</code>
-            <b>Commit:</b> <a href="${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}">${{ needs.setup.outputs.release_tag }}</a>
+          run_started_at: ${{ needs.setup.outputs.notify_started_at }}
 
       - name: Notify Release Failure
         if: ${{ failure() && needs.setup.outputs.notify_message_id != '' }}
@@ -263,5 +266,9 @@ jobs:
         with:
           bot_token: ${{ secrets.BOT_TOKEN }}
           chat_id: ${{ secrets.CHAT_ID }}
+          api_id: ${{ secrets.TG_API_ID }}
+          api_hash: ${{ secrets.TG_API_HASH }}
           type: failure
+          build_type: ${{ env.BUILD_TYPE }}
           delete_message_id: ${{ needs.setup.outputs.notify_message_id }}
+          run_started_at: ${{ needs.setup.outputs.notify_started_at }}

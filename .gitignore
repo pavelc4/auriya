@@ -3,6 +3,8 @@
 .vscode
 build.sh
 /build
+.env
+__pycache__/
 scripts
 examples
 benches

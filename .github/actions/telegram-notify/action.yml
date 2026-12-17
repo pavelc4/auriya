@@ -8,26 +8,44 @@ inputs:
   chat_id:
     description: Telegram Chat ID
     required: true
+  api_id:
+    description: Telegram API ID
+    required: true
+  api_hash:
+    description: Telegram API hash
+    required: true
   type:
     description: Notification type (start, complete, failure)
     required: true
     default: complete
+  build_type:
+    description: Build flavor shown in the notification
+    required: false
+    default: Build
   zip_file:
     description: Path to zip file (for complete notification)
+    required: false
+  apk_file:
+    description: Path to APK embedded as auriya.apk (for complete notification)
+    required: false
+  sha_file:
+    description: Path to sha256 checksum file (for complete notification)
     required: false
   delete_message_id:
     description: Message ID to delete after sending (optional)
     required: false
     default: ""
-  caption:
-    description: Custom caption override (optional)
+  run_started_at:
+    description: UTC timestamp emitted by the start notification
     required: false
     default: ""
-
 outputs:
   message_id:
     description: Sent message ID (for later deletion)
     value: ${{ steps.send.outputs.message_id }}
+  started_at:
+    description: UTC timestamp when the start notification was sent
+    value: ${{ steps.send.outputs.started_at }}
 
 runs:
   using: composite
@@ -38,62 +56,20 @@ runs:
       env:
         BOT_TOKEN: ${{ inputs.bot_token }}
         CHAT_ID: ${{ inputs.chat_id }}
+        TG_API_ID: ${{ inputs.api_id }}
+        TG_API_HASH: ${{ inputs.api_hash }}
         NOTIFY_TYPE: ${{ inputs.type }}
+        BUILD_TYPE: ${{ inputs.build_type }}
         ZIP_PATH: ${{ inputs.zip_file }}
+        APK_PATH: ${{ inputs.apk_file }}
+        SHA_PATH: ${{ inputs.sha_file }}
         DELETE_MSG_ID: ${{ inputs.delete_message_id }}
-        CUSTOM_CAPTION: ${{ inputs.caption }}
-        RUN_NUMBER: ${{ github.run_number }}
+        RUN_STARTED_AT: ${{ inputs.run_started_at }}
         COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
         WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
-        COMMIT_MSG=$(git log -1 --pretty=%s 2>/dev/null || echo "CI Build")
-        COMMIT_HASH=$(git rev-parse --short HEAD 2>/dev/null || echo "")
-        # Escape HTML characters to prevent Telegram parse_mode=HTML errors
-        SAFE_COMMIT_MSG=$(echo "$COMMIT_MSG" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
-
-        if [ "$NOTIFY_TYPE" = "start" ]; then
-          MESSAGE=$(printf "<blockquote expandable>%s</blockquote>\n\n<b>Source:</b> <a href=\"%s\">Workflow #%s</a>\n<b>Type:</b> <code>CI Build</code>\n<b>Commit:</b> <a href=\"%s\">%s</a>" "$SAFE_COMMIT_MSG" "$WORKFLOW_URL" "$RUN_NUMBER" "$COMMIT_URL" "$COMMIT_HASH")
-          RESPONSE=$(curl -s -X POST "https://api.telegram.org/bot$BOT_TOKEN/sendMessage" \
-            -d chat_id="$CHAT_ID" \
-            --data-urlencode "text=$MESSAGE" \
-            -d parse_mode="HTML" \
-            -d disable_web_page_preview="true")
-          echo "Telegram Response: $RESPONSE"
-          MESSAGE_ID=$(echo "$RESPONSE" | grep -o '"message_id":[0-9]*' | cut -d: -f2 || true)
-          if [ -n "$MESSAGE_ID" ]; then
-            echo "message_id=$MESSAGE_ID" >> $GITHUB_OUTPUT
-          fi
-
-        elif [ "$NOTIFY_TYPE" = "complete" ]; then
-          if [ -z "$ZIP_PATH" ] || [ ! -f "$ZIP_PATH" ]; then
-            echo "ZIP not found at: $ZIP_PATH, skipping"
-            exit 0
-          fi
-          if [ -n "$CUSTOM_CAPTION" ]; then
-            CAPTION="$CUSTOM_CAPTION"
-          else
-            CAPTION=$(printf "<blockquote expandable>%s</blockquote>\n\n<b>Source:</b> <a href=\"%s\">Workflow #%s</a>\n<b>Type:</b> <code>CI Build</code>\n<b>Commit:</b> <a href=\"%s\">%s</a>" "$SAFE_COMMIT_MSG" "$WORKFLOW_URL" "$RUN_NUMBER" "$COMMIT_URL" "$COMMIT_HASH")
-          fi
-          RESPONSE=$(curl -s -X POST "https://api.telegram.org/bot$BOT_TOKEN/sendDocument" \
-            -F chat_id="$CHAT_ID" \
-            -F document=@"$ZIP_PATH" \
-            -F parse_mode="HTML" \
-            --form-string "caption=$CAPTION")
-          echo "Telegram Response: $RESPONSE"
-
-        elif [ "$NOTIFY_TYPE" = "failure" ]; then
-          MESSAGE=$(printf "<blockquote expandable>%s</blockquote>\n\n<b>Source:</b> <a href=\"%s\">Workflow #%s</a>\n<b>Type:</b> <code>CI Build</code>\n<b>Status:</b> <b>FAILED</b>\n<b>Commit:</b> <a href=\"%s\">%s</a>" "$SAFE_COMMIT_MSG" "$WORKFLOW_URL" "$RUN_NUMBER" "$COMMIT_URL" "$COMMIT_HASH")
-          RESPONSE=$(curl -s -X POST "https://api.telegram.org/bot$BOT_TOKEN/sendMessage" \
-            -d chat_id="$CHAT_ID" \
-            --data-urlencode "text=$MESSAGE" \
-            -d parse_mode="HTML" \
-            -d disable_web_page_preview="true")
-          echo "Telegram Response: $RESPONSE"
-        fi
-
-        # Delete start message if provided
-        if [ -n "$DELETE_MSG_ID" ]; then
-          curl -s -X POST "https://api.telegram.org/bot$BOT_TOKEN/deleteMessage" \
-            -d chat_id="$CHAT_ID" \
-            -d message_id="$DELETE_MSG_ID" || true
-        fi
+        export COMMIT_MSG="$(git log -1 --pretty=%s 2>/dev/null || echo 'CI Build')"
+        export COMMIT_HASH="$(git rev-parse --short HEAD 2>/dev/null || echo '')"
+        python3 -m venv "$RUNNER_TEMP/telegram-notify-venv"
+        "$RUNNER_TEMP/telegram-notify-venv/bin/pip" install --disable-pip-version-check -r .github/actions/telegram-notify/requirements.txt
+        "$RUNNER_TEMP/telegram-notify-venv/bin/python" .github/actions/telegram-notify/notify.py
