@@ -1,0 +1,184 @@
+name: Build Auriya
+permissions:
+  contents: read
+on:
+  workflow_call:
+    inputs:
+      variant:
+        description: Build variant
+        required: true
+        type: string
+env:
+  CARGO_TERM_COLOR: always
+  BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+  CHAT_ID: ${{ secrets.CHAT_ID }}
+  BUILD_TYPE: ${{ inputs.variant == 'Release' && 'Release' || 'Nightly' }}
+  PACKAGE_BUILD_TYPE: ${{ inputs.variant == 'Release' && 'release' || 'nightly' }}
+
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    outputs:
+      notify_message_id: ${{ steps.notify_start.outputs.message_id }}
+      notify_started_at: ${{ steps.notify_start.outputs.started_at }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Notify Build Start
+        if: ${{ env.BOT_TOKEN != '' }}
+        id: notify_start
+        uses: ./.github/actions/telegram-notify
+        with:
+          bot_token: ${{ secrets.BOT_TOKEN }}
+          chat_id: ${{ secrets.CHAT_ID }}
+          api_id: ${{ secrets.TG_API_ID }}
+          api_hash: ${{ secrets.TG_API_HASH }}
+          type: start
+          build_type: ${{ env.BUILD_TYPE }}
+      - name: Configure Git for Private Deps
+        run: |
+          git config --global credential.helper store
+          echo "https://pavelc4:${{ secrets.GH_PAT }}@github.com" > ~/.git-credentials
+      - uses: ./.github/actions/setup-tools
+
+  rust-binary:
+    needs: setup
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-tools
+      - name: Cache Cargo Registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-
+      - name: Build Rust Binary (aarch64)
+        run: |
+          TARGET="aarch64-linux-android"
+          sed -i "s|/opt/android-ndk|${ANDROID_NDK_HOME}|g" .cargo/config.toml
+          echo "Building for $TARGET..."
+          cargo ndk -t "$TARGET" --platform 26 -- build --release --bin auriya --bin auriyactl
+
+          BINARY="target/$TARGET/release/auriya"
+          CLI_BINARY="target/$TARGET/release/auriyactl"
+          LLVM_STRIP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+
+          if [ -f "$LLVM_STRIP" ]; then
+              "$LLVM_STRIP" --strip-all "$BINARY"
+              "$LLVM_STRIP" --strip-all "$CLI_BINARY"
+          else
+              strip --strip-all "$BINARY"
+              strip --strip-all "$CLI_BINARY"
+          fi
+          sha256sum "$BINARY" > "${BINARY}.sha256"
+          sha256sum "$CLI_BINARY" > "${CLI_BINARY}.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rust-binary
+          path: target/aarch64-linux-android/release/auriya*
+
+  android-apk:
+    needs: setup
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-tools
+      - uses: actions/checkout@v7
+        with:
+          repository: pavelc4/keystores
+          token: ${{ secrets.KEYSTORES_SSH_KEY }}
+          path: keystores-private
+      - name: Setup Signing Config
+        run: |
+          cat > android/signing.properties << EOF
+          KEYSTORE_PATH=${{ github.workspace }}/keystores-private/auriya.keystore
+          KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS=${{ secrets.KEYSTORE_ALIAS }}
+          KEY_PASSWORD=${{ secrets.KEYSTORE_KEY_PASSWORD }}
+          EOF
+      - name: Build Android APK
+        working-directory: ./android
+        env:
+          DISCORD_CLIENT_ID: ${{ vars.DISCORD_CLIENT_ID || secrets.DISCORD_CLIENT_ID }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-apk
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+
+  package:
+    needs: [rust-binary, android-apk]
+    runs-on: ubuntu-24.04
+    outputs:
+      zip_name: ${{ steps.package.outputs.zip_name }}
+      sha_name: ${{ steps.package.outputs.sha_name }}
+      daemon_size: ${{ steps.package.outputs.daemon_size }}
+      cli_size: ${{ steps.package.outputs.cli_size }}
+      app_size: ${{ steps.package.outputs.app_size }}
+      zip_size: ${{ steps.package.outputs.zip_size }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: rust-binary
+          path: target/aarch64-linux-android/release/
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-apk
+          path: .
+      - uses: ./.github/actions/package-module
+        id: package
+        with:
+          build_type: ${{ env.PACKAGE_BUILD_TYPE }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: auriya-${{ env.PACKAGE_BUILD_TYPE }}
+          path: |
+            build/release/*.zip
+            build/release/*.sha256
+            build/release/auriya-app.apk
+          compression-level: 0
+
+  notify:
+    if: ${{ !cancelled() }}
+    needs: [setup, package]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.package.result == 'success' }}
+        with:
+          name: auriya-${{ env.PACKAGE_BUILD_TYPE }}
+          path: build/release/
+      - uses: ./.github/actions/telegram-notify
+        if: ${{ needs.package.result == 'success' && needs.setup.outputs.notify_message_id != '' }}
+        with:
+          bot_token: ${{ secrets.BOT_TOKEN }}
+          chat_id: ${{ secrets.CHAT_ID }}
+          api_id: ${{ secrets.TG_API_ID }}
+          api_hash: ${{ secrets.TG_API_HASH }}
+          type: complete
+          build_type: ${{ env.BUILD_TYPE }}
+          zip_file: build/release/${{ needs.package.outputs.zip_name }}
+          apk_file: build/release/auriya-app.apk
+          sha_file: build/release/${{ needs.package.outputs.sha_name }}
+          delete_message_id: ${{ needs.setup.outputs.notify_message_id }}
+          run_started_at: ${{ needs.setup.outputs.notify_started_at }}
+      - uses: ./.github/actions/telegram-notify
+        if: ${{ needs.package.result != 'success' && needs.setup.outputs.notify_message_id != '' }}
+        with:
+          bot_token: ${{ secrets.BOT_TOKEN }}
+          chat_id: ${{ secrets.CHAT_ID }}
+          api_id: ${{ secrets.TG_API_ID }}
+          api_hash: ${{ secrets.TG_API_HASH }}
+          type: failure
+          build_type: ${{ env.BUILD_TYPE }}
+          delete_message_id: ${{ needs.setup.outputs.notify_message_id }}
+          run_started_at: ${{ needs.setup.outputs.notify_started_at }}
