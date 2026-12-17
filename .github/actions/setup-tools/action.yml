@@ -27,8 +27,19 @@ runs:
       run: rustup default nightly-x86_64-unknown-linux-gnu
       shell: bash
 
-    - name: Install latest bpf-linker
-      run: cargo install bpf-linker --locked
+    - name: Install LLVM 23 for bpf-linker
+      run: |
+        wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 23
+        sudo apt-get install -y llvm-23-dev libclang-23-dev
+        echo "/usr/lib/llvm-23/bin" >> "$GITHUB_PATH"
+      shell: bash
+
+    - name: Install bpf-linker 0.13.0
+      run: >-
+        cargo install bpf-linker --version 0.13.0 --locked
+        --no-default-features --features llvm-23
+      env:
+        LLVM_PREFIX: /usr/lib/llvm-23
       shell: bash
 
     - name: Install cargo-ndk
