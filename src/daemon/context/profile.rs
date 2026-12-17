@@ -18,10 +18,10 @@ impl DaemonContext {
             .unwrap_or("schedutil");
 
         let r = match mode {
-            ProfileMode::Performance => crate::core::profile::apply_performance(),
+            ProfileMode::Performance => crate::core::profile::apply_performance(balance_gov),
             ProfileMode::Balance => crate::core::profile::apply_balance(balance_gov),
             ProfileMode::Powersave => crate::core::profile::apply_powersave(),
-            ProfileMode::Fast => crate::core::profile::apply_fast(),
+            ProfileMode::Fast => crate::core::profile::apply_fast(balance_gov),
         };
         if r.is_ok()
             && let Ok(mut m) = self.active_mode.write()

@@ -301,18 +301,11 @@ impl Daemon {
                 }
 
                 if gov_changed {
-                    let new_gov = &new_settings.cpu.default_governor;
-                    debug!(target: "auriya::daemon", "Settings reloaded. New default governor: {}", new_gov);
-
-                    if !self.is_in_game_session()
-                        && (self.last.profile_mode.is_none()
-                            || self.last.profile_mode == Some(ProfileMode::Balance))
-                    {
-                        debug!(target: "auriya::daemon", "Applying new default governor immediately...");
-                        if let Err(e) = crate::core::profile::apply_balance(new_gov) {
-                            error!(target: "auriya::profile", ?e, "Failed to apply new balance governor");
-                        }
-                    }
+                    debug!(
+                        target: "auriya::daemon",
+                        "Settings reloaded. New default governor: {}",
+                        new_settings.cpu.default_governor
+                    );
                 }
 
                 let new_default_mode = new_settings

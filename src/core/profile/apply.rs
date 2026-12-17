@@ -62,13 +62,13 @@ pub fn apply_performance_with_config(
     Ok(())
 }
 
-pub fn apply_performance() -> Result<()> {
-    apply_performance_with_config("performance", true, None)
+pub fn apply_performance(governor: &str) -> Result<()> {
+    apply_performance_with_config(governor, true, None)
 }
 
-pub fn apply_fast() -> Result<()> {
+pub fn apply_fast(governor: &str) -> Result<()> {
     debug!(target: "auriya::profile", "Applying FAST profile (zero margin boost)");
-    apply_performance_with_config("performance", true, None)
+    apply_performance_with_config(governor, true, None)
 }
 
 pub fn apply_balance(governor: &str) -> Result<()> {

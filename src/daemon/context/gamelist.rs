@@ -1,7 +1,48 @@
 use super::DaemonContext;
 use crate::core::config::gamelist::{GameList, GameProfile, GameProfileUpdate};
+use crate::core::profile::ProfileMode;
 use anyhow::{Result, anyhow};
 use std::sync::Arc;
+
+/// Decide whether changing the global default governor should overwrite the
+/// live CPU governor immediately.
+///
+/// Returns `false` in `Powersave` (or when suspended / in battery saver) and
+/// whenever an active game session specifies a non-empty per-game override.
+pub fn should_apply_global_governor(
+    active_mode: ProfileMode,
+    screen_awake: bool,
+    battery_saver: bool,
+    active_game_gov_override: Option<&str>,
+) -> bool {
+    if !screen_awake || battery_saver || active_mode == ProfileMode::Powersave {
+        return false;
+    }
+    !active_game_gov_override.is_some_and(|gov| !gov.is_empty())
+}
+
+/// Profile for a game added without explicit tuning.
+///
+/// `cpu_governor` stays empty so the game follows the global default
+/// governor; a non-empty value overrides it.
+pub fn new_game_profile(pkg: &str, enable_dnd: bool) -> GameProfile {
+    GameProfile {
+        package: pkg.to_string(),
+        cpu_governor: String::new(),
+        enable_dnd,
+        target_fps: None,
+        fps_cap: None,
+        refresh_rate: None,
+        mode: Some("performance".to_string()),
+        thermal_preset: None,
+        wifi_lock: true,
+        statusbar_lock: true,
+        touch_boost: true,
+        power_hal: true,
+        silence_vibrator: false,
+        freeze_rotation: false,
+    }
+}
 
 impl DaemonContext {
     /// Reload gamelist from disk into shared config.
@@ -26,8 +67,46 @@ impl DaemonContext {
                 new_settings.walt.enabled,
                 new_settings.walt.auto_tune,
             );
+            let new_gov = new_settings.cpu.default_governor;
             if let Ok(mut g) = self.balance_governor.write() {
-                *g = new_settings.cpu.default_governor;
+                *g = new_gov.clone();
+            }
+            let active_mode = new_settings
+                .daemon
+                .default_mode
+                .parse::<ProfileMode>()
+                .ok()
+                .or_else(|| self.active_mode.read().ok().map(|m| *m))
+                .unwrap_or(ProfileMode::Balance);
+            if let Ok(mut m) = self.active_mode.write() {
+                *m = active_mode;
+            }
+            let (screen_awake, battery_saver, game_override) = self
+                .current_state
+                .read()
+                .ok()
+                .map(|st| {
+                    let override_gov =
+                        st.pkg
+                            .as_deref()
+                            .filter(|_| st.game_session)
+                            .and_then(|pkg| {
+                                self.shared_config.read().ok().and_then(|gl| {
+                                    gl.find(pkg)
+                                        .map(|c| c.cpu_governor.clone())
+                                        .filter(|gov| !gov.is_empty())
+                                })
+                            });
+                    (st.screen_awake, st.battery_saver, override_gov)
+                })
+                .unwrap_or((true, false, None));
+            if should_apply_global_governor(
+                active_mode,
+                screen_awake,
+                battery_saver,
+                game_override.as_deref(),
+            ) {
+                crate::platform::cpu::governor::set_governor_cached(&new_gov);
             }
         }
         match gl_result {
@@ -42,22 +121,7 @@ impl DaemonContext {
             return "ERR lock poisoned\n".into();
         };
 
-        let profile = GameProfile {
-            package: pkg.to_string(),
-            cpu_governor: "performance".to_string(),
-            enable_dnd: self.dnd_default,
-            target_fps: None,
-            fps_cap: None,
-            refresh_rate: None,
-            mode: Some("performance".to_string()),
-            thermal_preset: None,
-            wifi_lock: true,
-            statusbar_lock: true,
-            touch_boost: true,
-            power_hal: true,
-            silence_vibrator: false,
-            freeze_rotation: false,
-        };
+        let profile = new_game_profile(pkg, self.dnd_default);
 
         let g = Arc::make_mut(&mut gl);
         if let Err(e) = g.add(profile) {

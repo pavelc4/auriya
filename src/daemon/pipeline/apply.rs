@@ -51,6 +51,7 @@ impl Daemon {
             } else {
                 debug!(target: "auriya::daemon", "Applied POWERSAVE (screen: {}, saver: {})", screen_awake, battery_saver);
                 self.last.profile_mode = Some(target);
+                self.last.governor = None;
             }
         }
         self.apply_ceiling_for_state(Some(crate::platform::cpu::ceiling::CeilingLevel::Low), None);
@@ -119,24 +120,37 @@ impl Daemon {
 
     fn apply_default_profile(&mut self, reason: &str) {
         let active_default = self.default_mode();
-        if self.last.profile_mode != Some(active_default) {
-            let gov_guard = self.balance_governor.read();
-            let default_gov = gov_guard
-                .as_deref()
-                .map(|s| s.as_str())
-                .unwrap_or("schedutil");
+        let default_gov = self
+            .balance_governor
+            .read()
+            .ok()
+            .map(|s| s.as_str().to_owned())
+            .unwrap_or_else(|| "schedutil".to_owned());
+        let desired_gov =
+            (active_default != ProfileMode::Powersave).then_some(default_gov.as_str());
+        if self.last.profile_mode != Some(active_default)
+            || (desired_gov.is_some() && self.last.governor.as_deref() != desired_gov)
+        {
             let res = match active_default {
-                ProfileMode::Performance => profile::apply_performance(),
-                ProfileMode::Fast => profile::apply_fast(),
-                ProfileMode::Balance => profile::apply_balance(default_gov),
+                ProfileMode::Performance => profile::apply_performance(&default_gov),
+                ProfileMode::Fast => profile::apply_fast(&default_gov),
+                ProfileMode::Balance => profile::apply_balance(&default_gov),
                 ProfileMode::Powersave => profile::apply_powersave(),
             };
 
             if let Err(e) = res {
                 error!(target: "auriya::profile", ?e, "Failed to apply {:?}", active_default);
             } else {
-                debug!(target: "auriya::daemon", "Applied {:?} ({})", active_default, reason);
+                debug!(
+                    target: "auriya::daemon",
+                    "Applied {:?} ({}, governor: {})",
+                    active_default,
+                    reason,
+                    default_gov
+                );
                 self.last.profile_mode = Some(active_default);
+                self.last.governor =
+                    (active_default != ProfileMode::Powersave).then_some(default_gov);
             }
         }
     }
@@ -434,16 +448,19 @@ impl Daemon {
             self.last_game_mode = Some((pkg.to_owned(), user_id));
         }
 
-        if self.last.profile_mode != Some(target_mode) {
-            let governor = match game_cfg.filter(|c| !c.cpu_governor.is_empty()) {
-                Some(c) => c.cpu_governor.to_owned(),
-                None => self
-                    .balance_governor
-                    .read()
-                    .ok()
-                    .map(|s| s.as_str().to_owned())
-                    .unwrap_or_else(|| "schedutil".to_owned()),
-            };
+        let governor = match game_cfg.filter(|c| !c.cpu_governor.is_empty()) {
+            Some(c) => c.cpu_governor.to_owned(),
+            None => self
+                .balance_governor
+                .read()
+                .ok()
+                .map(|s| s.as_str().to_owned())
+                .unwrap_or_else(|| "schedutil".to_owned()),
+        };
+        let desired_gov = (target_mode != ProfileMode::Powersave).then_some(governor.as_str());
+        if self.last.profile_mode != Some(target_mode)
+            || (desired_gov.is_some() && self.last.governor.as_deref() != desired_gov)
+        {
             let (governor, res) = tokio::task::spawn_blocking(move || {
                 let res = match target_mode {
                     ProfileMode::Performance | ProfileMode::Fast => {
@@ -468,6 +485,8 @@ impl Daemon {
             } else {
                 debug!(target: "auriya::daemon", "Applied {:?} for {} (governor: {}, dnd: {})", target_mode, pkg, governor, enable_dnd);
                 self.last.profile_mode = Some(target_mode);
+                self.last.governor =
+                    (target_mode != ProfileMode::Powersave).then(|| governor.clone());
                 self.expected_game_governor = Some(governor);
             }
         }

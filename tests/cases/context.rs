@@ -89,3 +89,55 @@ async fn test_daemon_context_build_stats_json() {
     assert!(json.contains('{'));
     assert!(json.ends_with('\n'));
 }
+
+#[test]
+fn test_new_game_profile_follows_global_governor() {
+    let profile = auriya::daemon::context::gamelist::new_game_profile("com.example.game", true);
+    assert_eq!(profile.package, "com.example.game");
+    assert!(
+        profile.cpu_governor.is_empty(),
+        "new games must not hardcode a governor, got {:?}",
+        profile.cpu_governor
+    );
+    assert!(profile.enable_dnd);
+}
+
+#[test]
+fn test_should_apply_global_governor_rules() {
+    use auriya::core::profile::ProfileMode;
+    use auriya::daemon::context::gamelist::should_apply_global_governor;
+
+    for mode in [
+        ProfileMode::Balance,
+        ProfileMode::Performance,
+        ProfileMode::Fast,
+    ] {
+        assert!(should_apply_global_governor(mode, true, false, None));
+        assert!(should_apply_global_governor(mode, true, false, Some("")));
+        assert!(!should_apply_global_governor(
+            mode,
+            true,
+            false,
+            Some("walt")
+        ));
+    }
+
+    assert!(!should_apply_global_governor(
+        ProfileMode::Powersave,
+        true,
+        false,
+        None
+    ));
+    assert!(!should_apply_global_governor(
+        ProfileMode::Performance,
+        false,
+        false,
+        None
+    ));
+    assert!(!should_apply_global_governor(
+        ProfileMode::Performance,
+        true,
+        true,
+        None
+    ));
+}

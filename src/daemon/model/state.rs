@@ -31,6 +31,7 @@ pub struct LastState {
     pub battery_saver: Option<bool>,
     pub last_log_ms: Option<u128>,
     pub profile_mode: Option<crate::core::profile::ProfileMode>,
+    pub governor: Option<String>,
     /// Per-app thermal preset currently applied to `sconfig`; `None` when
     /// the game session uses the stock value.
     pub thermal_applied: Option<crate::platform::thermal::sconfig::ThermalPreset>,

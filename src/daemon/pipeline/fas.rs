@@ -45,6 +45,11 @@ impl Daemon {
             .unwrap_or(true);
         let is_game = self.cached_whitelist.contains(pkg);
         let enable_dnd = is_game && global_dnd && game_cfg.map(|c| c.enable_dnd).unwrap_or(true);
+        if is_game && self.last.governor.as_deref() != Some(governor) {
+            crate::platform::cpu::governor::set_governor_cached(governor);
+            self.last.governor = Some(governor.to_owned());
+            self.expected_game_governor = Some(governor.to_owned());
+        }
 
         let is_floating = self.status_cache.is_floating();
         let fps_cap = game_cfg.and_then(|c| c.fps_cap);
@@ -272,6 +277,8 @@ impl Daemon {
             } else {
                 debug!(target: "auriya::fas", "FAS decision: REDUCE → applying {:?}", active_default);
                 self.last.profile_mode = Some(active_default);
+                self.last.governor =
+                    (active_default != ProfileMode::Powersave).then(|| game_governor.to_owned());
             }
         } else {
             debug!(target: "auriya::fas", "FAS decision: REDUCE → already {:?}, skip", active_default);
