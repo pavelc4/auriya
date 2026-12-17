@@ -91,6 +91,7 @@
     <string name="games_remove_profile_desc">Hapus profil tuning yang tersimpan dan kembali ke kebijakan global.</string>
     <string name="games_cpu_governor">CPU Governor</string>
     <string name="games_cpu_governor_desc">Pilih kebijakan frekuensi untuk aplikasi ini</string>
+    <string name="games_cpu_governor_global">Default global</string>
     <string name="games_cpu_ceiling">CPU Ceiling</string>
     <string name="games_cpu_ceiling_desc">Atur batas daya maksimum dan ambang batas suhu</string>
     <string name="games_thermal_preset">Thermal Preset</string>

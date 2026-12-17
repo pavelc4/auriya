@@ -297,7 +297,7 @@ fun GovernorSelectionBottomSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = opt.uppercase(),
+                                    text = governorLabel(opt),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
                                     color =

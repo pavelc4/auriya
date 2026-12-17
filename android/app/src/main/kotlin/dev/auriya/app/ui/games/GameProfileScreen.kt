@@ -50,10 +50,7 @@ fun GameProfileScreen(
         }
     val iconBitmap = rememberAppIcon(game.packageName)
 
-    val initialGov =
-        game.cpuGovernor.ifEmpty {
-            governorOptions.firstOrNull() ?: "schedutil"
-        }
+    val initialGov = game.cpuGovernor
     var selectedMode by remember(game.packageName, game.mode) { mutableStateOf(game.mode ?: "performance") }
     var selectedGov by remember(game.packageName, initialGov) { mutableStateOf(initialGov) }
     var targetFps by remember(game.packageName, game.targetFps) { mutableStateOf(game.targetFps?.toFloat() ?: 60f) }
@@ -71,11 +68,13 @@ fun GameProfileScreen(
     val thermalOptions = remember { listOf("default", "dynamic", "extreme", "class0", "incalls", "thermal20") }
     val effectiveGovOptions =
         remember(governorOptions, selectedGov) {
-            if (selectedGov.isNotBlank() && selectedGov !in governorOptions) {
-                listOf(selectedGov) + governorOptions
-            } else {
-                governorOptions.ifEmpty { listOf("schedutil", "performance", "powersave") }
-            }
+            val concrete =
+                if (selectedGov.isNotBlank() && selectedGov !in governorOptions) {
+                    listOf(selectedGov) + governorOptions
+                } else {
+                    governorOptions.ifEmpty { listOf("schedutil", "performance", "powersave") }
+                }
+            listOf("") + concrete
         }
 
     var showModeSheet by remember { mutableStateOf(false) }
@@ -172,9 +171,8 @@ fun GameProfileScreen(
             appLabel = appLabel,
             isExistingProfile = isExistingProfile,
             onReset = {
-                val defaultGov = governorOptions.firstOrNull() ?: game.cpuGovernor
                 updateAndSave(
-                    gov = defaultGov,
+                    gov = "",
                     thermal = "default",
                     fps = 60f,
                     cap = null,

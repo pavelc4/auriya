@@ -482,7 +482,7 @@ fun GamesScreen(
                                             onEditGame(
                                                 GameProfile(
                                                     packageName = app.packageName,
-                                                    cpuGovernor = "performance",
+                                                    cpuGovernor = "",
                                                     enableDnd = true,
                                                     targetFps = 60,
                                                 ),

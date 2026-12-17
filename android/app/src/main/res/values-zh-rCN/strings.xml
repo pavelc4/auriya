@@ -90,6 +90,7 @@
     <string name="games_remove_profile_desc">删除已保存的性能配置，恢复使用全局策略。</string>
     <string name="games_cpu_governor">CPU 调频</string>
     <string name="games_cpu_governor_desc">为此应用选择调频策略</string>
+    <string name="games_cpu_governor_global">全局默认</string>
     <string name="games_cpu_ceiling">CPU 上限</string>
     <string name="games_cpu_ceiling_desc">设置功耗上限与温控降频阈值</string>
     <string name="games_thermal_preset">温控预设</string>

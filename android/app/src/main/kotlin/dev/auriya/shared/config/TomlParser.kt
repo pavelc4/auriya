@@ -236,7 +236,7 @@ object TomlParser {
                 games.add(
                     GameProfile(
                         packageName = currentPkg,
-                        cpuGovernor = currentGov.ifEmpty { "schedutil" },
+                        cpuGovernor = currentGov,
                         enableDnd = currentDnd,
                         targetFps = currentFps,
                         fpsCap = currentFpsCap,

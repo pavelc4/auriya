@@ -146,7 +146,7 @@ fun GovernorRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = selected.uppercase(),
+                    text = governorLabel(selected),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -161,6 +161,11 @@ fun GovernorRow(
         }
     }
 }
+
+/** Empty governor means the game follows the global default governor. */
+@Composable
+fun governorLabel(gov: String): String =
+    if (gov.isBlank()) stringResource(R.string.games_cpu_governor_global) else gov.uppercase()
 
 @Composable
 fun ThermalRow(
@@ -423,6 +428,10 @@ fun SwitchRow(
 fun getGovernorInfo(gov: String): Pair<ImageVector, String> {
     val name = gov.lowercase().trim()
     return when (name) {
+        "" -> {
+            Icons.Outlined.Public to "Follows the CPU governor chosen in global settings."
+        }
+
         "performance" -> {
             Icons.Outlined.Speed to "Locks CPU clusters to maximum operating frequencies for maximum throughput."
         }

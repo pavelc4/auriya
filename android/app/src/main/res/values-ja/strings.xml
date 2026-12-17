@@ -90,6 +90,7 @@
     <string name="games_remove_profile_desc">Delete saved tuning profile and revert to global policy.</string>
     <string name="games_cpu_governor">CPU Governor</string>
     <string name="games_cpu_governor_desc">Select scheduling frequency policy for this app</string>
+    <string name="games_cpu_governor_global">グローバル既定</string>
     <string name="games_cpu_ceiling">CPU Ceiling</string>
     <string name="games_cpu_ceiling_desc">Set max power cap and thermal throttling threshold</string>
     <string name="games_thermal_preset">Thermal Preset</string>
