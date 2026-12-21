@@ -61,6 +61,7 @@ import dev.auriya.app.ui.settings.SettingsScreen
 import dev.auriya.app.ui.setup.SetupScreen
 import dev.auriya.app.ui.update.OtaSheetMode
 import dev.auriya.app.ui.update.OtaUpdateBottomSheet
+import dev.auriya.app.ui.update.UpdateChannelBottomSheet
 import dev.auriya.app.viewmodel.ThemeViewModel
 import dev.auriya.app.viewmodel.UiViewModel
 import dev.auriya.shared.model.GameProfile
@@ -101,6 +102,7 @@ fun AuriyaNavigation(
     viewModel: UiViewModel,
     themeViewModel: ThemeViewModel,
 ) {
+    val context = LocalContext.current
     var activeTab by rememberSaveable { mutableStateOf(NavigationTab.HOME) }
     var editingGameProfile by remember { mutableStateOf<GameProfile?>(null) }
     var selectedGameProfile by remember { mutableStateOf<GameProfile?>(null) }
@@ -152,16 +154,18 @@ fun AuriyaNavigation(
                     viewModel = viewModel,
                     themeViewModel = themeViewModel,
                     onFinished = {
+                        AppPrefs.getInstance(context).beginUpdateChannelSetup()
                         themeViewModel.setSetupCompleted(true)
                     },
                 )
             }
 
             2 -> {
-                val context = LocalContext.current
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
                 val appPrefs = remember(context) { AppPrefs.getInstance(context) }
                 val updateManager = remember(context) { OtaUpdateManager.getInstance(context) }
+                val updateChannelSetupPending by appPrefs.updateChannelSetupPending.collectAsStateWithLifecycle()
+                val updateChannel by appPrefs.updateChannel.collectAsStateWithLifecycle()
                 val notifPermissionLauncher =
                     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
                 var sessionStartupDone by rememberSaveable { mutableStateOf(false) }
@@ -169,6 +173,7 @@ fun AuriyaNavigation(
                 var showBatteryExemptionPrompt by rememberSaveable { mutableStateOf(false) }
                 var pendingBatteryPromptAfterOta by rememberSaveable { mutableStateOf(false) }
                 var showSupportReminder by rememberSaveable { mutableStateOf(false) }
+                var showUpdateChannelDialog by rememberSaveable { mutableStateOf(false) }
                 val isHomeIdle by
                     rememberUpdatedState(
                         activeTab == NavigationTab.HOME &&
@@ -177,7 +182,12 @@ fun AuriyaNavigation(
                             selectedGameProfile == null,
                     )
 
-                LaunchedEffect(Unit) {
+                LaunchedEffect(updateChannelSetupPending, showUpdateChannelDialog) {
+                    if (updateChannelSetupPending && !showUpdateChannelDialog) {
+                        showUpdateChannelDialog = true
+                        return@LaunchedEffect
+                    }
+                    if (updateChannelSetupPending) return@LaunchedEffect
                     if (sessionStartupDone) return@LaunchedEffect
                     sessionStartupDone = true
                     val launchNow = System.currentTimeMillis()
@@ -222,6 +232,17 @@ fun AuriyaNavigation(
                     ) {
                         showSupportReminder = true
                     }
+                }
+
+                if (showUpdateChannelDialog) {
+                    UpdateChannelBottomSheet(
+                        selected = updateChannel,
+                        onSelect = { channel ->
+                            appPrefs.setUpdateChannel(channel)
+                        },
+                        onDismiss = { showUpdateChannelDialog = false },
+                        dismissible = !updateChannelSetupPending,
+                    )
                 }
 
                 startupAvailableUpdate?.let { available ->

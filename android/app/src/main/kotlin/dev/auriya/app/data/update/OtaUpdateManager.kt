@@ -3,8 +3,10 @@ package dev.auriya.app.data.update
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import dev.auriya.app.R
 import dev.auriya.app.data.AppPrefs
 import dev.auriya.app.data.RootShell
+import dev.auriya.app.data.update.UpdateChannel.NIGHTLY
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -77,9 +79,15 @@ class OtaUpdateManager private constructor(
     private val context: Context,
 ) {
     private val prefs = AppPrefs.getInstance(context)
+    private val otaApiBaseUrl: String by lazy {
+        context.getString(R.string.ota_api_url).trim().trimEnd('/')
+    }
 
     @Volatile
     private var cachedRelease: ReleaseUpdate? = null
+
+    @Volatile
+    private var cachedReleaseChannel: UpdateChannel? = null
 
     @Volatile
     private var cachedAtMs: Long = 0L
@@ -95,27 +103,35 @@ class OtaUpdateManager private constructor(
 
     suspend fun checkForUpdates(force: Boolean = false): OtaSheetState =
         withContext(Dispatchers.IO) {
+            val channel = prefs.readUpdateChannel()
             val installed = readInstalledVersion(allowRootPrompt = force)
             val now = System.currentTimeMillis()
             val hasRoot = if (force) RootShell.hasRoot() else RootShell.hasCachedRoot()
 
+            if (cachedReleaseChannel != channel) {
+                cachedRelease = null
+                cachedReleaseChannel = channel
+            }
             val cached = cachedRelease
             if (!force && cached != null && (now - cachedAtMs) < MEMORY_CACHE_TTL_MS) {
                 return@withContext mapReleaseToState(cached, installed, hasRoot)
             }
 
             val (release, rawJson) =
-                fetchLatestReleaseWithRaw().getOrElse { err ->
+                (if (channel == NIGHTLY) fetchLatestNightlyRelease() else fetchLatestReleaseWithRaw()).getOrElse { err ->
                     return@withContext OtaSheetState.CheckFailed(
                         err.message ?: "Unable to check GitHub Releases",
                     )
                 }
 
             cachedRelease = release
+            cachedReleaseChannel = channel
             cachedAtMs = now
             prefs.setLastUpdateCheckMs(now)
             val mapped = mapReleaseToState(release, installed, hasRoot)
-            if (mapped is OtaSheetState.Available) {
+            if (channel == NIGHTLY) {
+                prefs.clearCachedReleaseJson()
+            } else if (mapped is OtaSheetState.Available) {
                 prefs.saveCachedReleaseJson(rawJson)
             } else {
                 prefs.clearCachedReleaseJson()
@@ -125,6 +141,7 @@ class OtaUpdateManager private constructor(
 
     suspend fun evaluateCachedRelease(): OtaSheetState.Available? =
         withContext(Dispatchers.IO) {
+            if (prefs.readUpdateChannel() == NIGHTLY) return@withContext null
             val raw = prefs.readCachedReleaseJson()
             if (raw.isBlank()) return@withContext null
             val release = parseGithubReleaseJson(raw) ?: parseFallbackUpdateJson(raw) ?: return@withContext null
@@ -373,6 +390,19 @@ class OtaUpdateManager private constructor(
         return Result.failure(err ?: IllegalStateException("GitHub release metadata was unreadable"))
     }
 
+    private fun fetchLatestNightlyRelease(): Result<Pair<ReleaseUpdate, String>> {
+        if (otaApiBaseUrl.isEmpty()) {
+            return Result.failure(IllegalStateException("OTA_API_URL is not configured in this build"))
+        }
+        val latestUrl = "$otaApiBaseUrl/api/channels/nightly/latest"
+        return fetchText(latestUrl).mapCatching { json ->
+            val release =
+                parseNightlyOtaJson(json, otaApiBaseUrl)
+                    ?: error("Nightly OTA manifest was invalid")
+            release to json
+        }
+    }
+
     private fun fetchText(
         url: String,
         githubAccept: Boolean = false,
@@ -402,7 +432,16 @@ class OtaUpdateManager private constructor(
         targetFileName: String,
         onProgress: (Float, Long, Long) -> Unit,
     ): File {
-        if (!isSafeGithubUrl(asset.downloadUrl)) error("Blocked untrusted download host")
+        asset.localPath?.let { path ->
+            val source = File(path)
+            if (!source.isFile) error("Cached update asset is missing")
+            val target = File(context.cacheDir, "ota/$targetFileName")
+            target.parentFile?.mkdirs()
+            source.copyTo(target, overwrite = true)
+            onProgress(1f, target.length(), target.length())
+            return target
+        }
+        if (!isSafeOtaUrl(asset.downloadUrl, otaApiBaseUrl)) error("Blocked untrusted download host")
 
         val otaDir = File(context.cacheDir, "ota").apply { mkdirs() }
         val tempPart = File(otaDir, "$targetFileName.part")
@@ -465,8 +504,15 @@ class OtaUpdateManager private constructor(
         shaAsset: ReleaseAsset?,
     ): String? {
         if (shaAsset == null) return null
-        val shaBody = fetchText(shaAsset.downloadUrl).getOrNull() ?: return null
-        val expected = parseExpectedSha256(shaBody, expectedName) ?: return null
+        val inline = shaAsset.sha256?.takeIf { it.length == 64 }
+        val expected =
+            inline ?: run {
+                val shaBody =
+                    shaAsset.localPath?.let { runCatching { File(it).readText() }.getOrNull() }
+                        ?: fetchText(shaAsset.downloadUrl).getOrNull()
+                        ?: return null
+                parseExpectedSha256(shaBody, expectedName) ?: return null
+            }
         val actual = FileInputStream(file).use { computeSha256Hex(it) }
         return if (actual.equals(expected, ignoreCase = true)) {
             null

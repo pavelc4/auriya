@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -28,10 +29,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.auriya.app.R
+import dev.auriya.app.data.AppPrefs
+import dev.auriya.app.data.update.UpdateChannel
 import dev.auriya.app.ui.components.AuriyaPullToRefreshIndicator
 import dev.auriya.app.ui.components.LocalAuriyaHaptics
 import dev.auriya.app.ui.components.ProfilePickerBottomSheet
 import dev.auriya.app.ui.components.rememberExpandedSheetState
+import dev.auriya.app.ui.update.UpdateChannelBottomSheet
 import dev.auriya.app.ui.components.rememberRevealSeenState
 import dev.auriya.app.ui.components.revealOnAppear
 import dev.auriya.app.ui.home.components.*
@@ -48,6 +52,9 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit = {},
 ) {
     val systemInfo by viewModel.systemInfo.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val appPrefs = remember(context) { AppPrefs.getInstance(context) }
+    val updateChannel by appPrefs.updateChannel.collectAsStateWithLifecycle()
     val gameList by viewModel.gameList.collectAsStateWithLifecycle()
     val isDaemonRunning = systemInfo.pid != null && systemInfo.pid != "null"
     val uriHandler = LocalUriHandler.current
@@ -59,6 +66,7 @@ fun HomeScreen(
     var refreshEpoch by remember { mutableIntStateOf(0) }
     val refreshState = rememberPullToRefreshState()
     var showInfoSheet by remember { mutableStateOf(false) }
+    var showUpdateChannelSheet by remember { mutableStateOf(false) }
     val infoSheetState = rememberExpandedSheetState()
 
     if (showProfileSheet) {
@@ -77,6 +85,14 @@ fun HomeScreen(
             systemInfo = systemInfo,
             onDismiss = { showInfoSheet = false },
             sheetState = infoSheetState,
+        )
+    }
+
+    if (showUpdateChannelSheet) {
+        UpdateChannelBottomSheet(
+            selected = updateChannel,
+            onSelect = { appPrefs.setUpdateChannel(it) },
+            onDismiss = { showUpdateChannelSheet = false },
         )
     }
 
@@ -272,6 +288,21 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                HomeLinkRow(
+                                    iconVector = Icons.Filled.SystemUpdateAlt,
+                                    title = stringResource(R.string.update_channel_build_type),
+                                    subtitle = stringResource(
+                                        if (updateChannel == UpdateChannel.STABLE) {
+                                            R.string.update_channel_stable_home
+                                        } else {
+                                            R.string.update_channel_nightly_home
+                                        },
+                                    ),
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    shape = RoundedCornerShape(24.dp),
+                                    onClick = { showUpdateChannelSheet = true },
+                                )
                                 HomeLinkRow(
                                     iconVector = Icons.AutoMirrored.Outlined.MenuBook,
                                     title = stringResource(R.string.home_documentation),

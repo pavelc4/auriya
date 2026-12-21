@@ -114,8 +114,14 @@ android {
             (localProperties.getProperty("DISCORD_CLIENT_ID")
                 ?: System.getenv("DISCORD_CLIENT_ID")
                 ?: "").trim()
+        val otaApiUrl =
+            (project.findProperty("otaApiUrl") as? String
+                ?: localProperties.getProperty("OTA_API_URL")
+                ?: System.getenv("OTA_API_URL")
+                ?: "").trim().trimEnd('/')
         resValue("string", "auriya_supported_locales", discoveredSupportedTags.joinToString(","))
         resValue("string", "discord_client_id", discordClientId)
+        resValue("string", "ota_api_url", otaApiUrl)
 
         vectorDrawables.useSupportLibrary = true
     }

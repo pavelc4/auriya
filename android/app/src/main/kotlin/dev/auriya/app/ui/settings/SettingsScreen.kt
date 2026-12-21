@@ -38,11 +38,13 @@ import dev.auriya.app.data.NavMode
 import dev.auriya.app.data.NavType
 import dev.auriya.app.data.RootShell
 import dev.auriya.app.data.ThemePrefs
+import dev.auriya.app.data.update.UpdateChannel
 import dev.auriya.app.ui.components.*
 import dev.auriya.app.ui.theme.AuriyaTokens
 import dev.auriya.app.ui.theme.ExpTitleTypography
 import dev.auriya.app.ui.theme.GoogleSansRounded
 import dev.auriya.app.ui.update.OtaUpdateBottomSheet
+import dev.auriya.app.ui.update.UpdateChannelBottomSheet
 import dev.auriya.app.viewmodel.UiViewModel
 import dev.auriya.shared.model.Settings
 import kotlinx.coroutines.Dispatchers
@@ -69,8 +71,10 @@ fun SettingsScreen(
     var showThermalDefaultSheet by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
     var showSupportSheet by remember { mutableStateOf(false) }
+    var showUpdateChannelDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val appPrefs = remember(context) { AppPrefs.getInstance(context) }
+    val updateChannel by appPrefs.updateChannel.collectAsStateWithLifecycle()
 
     val thermalAvailable by viewModel.thermalAvailable.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -90,6 +94,14 @@ fun SettingsScreen(
                 showSupportSheet = false
             },
             onSnooze = { showSupportSheet = false },
+        )
+    }
+
+    if (showUpdateChannelDialog) {
+        UpdateChannelBottomSheet(
+            selected = updateChannel,
+            onSelect = { appPrefs.setUpdateChannel(it) },
+            onDismiss = { showUpdateChannelDialog = false },
         )
     }
 
@@ -423,6 +435,25 @@ fun SettingsScreen(
                                         onClick = { activeSubScreen = SettingsSubScreen.DEVELOPER_OPTIONS },
                                         icon = Icons.Filled.Code,
                                         shape = itemShapeFor(0, 1),
+                                    )
+                                }
+                            }
+
+                            item(key = "app_updates", contentType = "settings_group") {
+                                SettingsSubsection(
+                                    title = stringResource(R.string.update_channel_section),
+                                ) {
+                                    SettingsMenuItem(
+                                        title = stringResource(R.string.update_channel_build_type),
+                                        subtitle = stringResource(
+                                            if (updateChannel == UpdateChannel.STABLE) {
+                                                R.string.update_channel_stable_benefit
+                                            } else {
+                                                R.string.update_channel_nightly_benefit
+                                            },
+                                        ),
+                                        onClick = { showUpdateChannelDialog = true },
+                                        icon = Icons.Filled.SystemUpdateAlt,
                                     )
                                 }
                             }

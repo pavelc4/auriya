@@ -237,6 +237,16 @@
     <string name="setup_lets_explore">Let\'s explore Auriya</string>
     <string name="setup_lets_explore_sub">Tap the checkmark button below to get started.</string>
     <string name="setup_lets_go">Let\'s go</string>
+    <string name="update_channel_section">Build updates</string>
+    <string name="update_channel_title">Choose update build type</string>
+    <string name="update_channel_build_type">Update build type</string>
+    <string name="update_channel_description">Choose which builds Auriya checks for and installs.</string>
+    <string name="update_channel_stable">Stable release</string>
+    <string name="update_channel_nightly">Nightly build</string>
+    <string name="update_channel_stable_benefit">Stable: tested releases, fewer surprises, recommended for everyday use.</string>
+    <string name="update_channel_nightly_benefit">Nightly: newest changes sooner, useful for testing, may contain bugs.</string>
+    <string name="update_channel_stable_home">Stable release selected. Tested updates for everyday use.</string>
+    <string name="update_channel_nightly_home">Nightly selected. Get new changes sooner and help test them.</string>
     <string name="setup_step_counter">Step %1$d of %2$d</string>
 
     <!--  Config: floating overlay pane  -->

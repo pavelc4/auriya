@@ -37,6 +37,8 @@ data class ReleaseAsset(
     val name: String,
     val downloadUrl: String,
     val sizeBytes: Long,
+    val localPath: String? = null,
+    val sha256: String? = null,
 )
 
 data class ReleaseUpdate(
@@ -233,6 +235,82 @@ fun formatBytes(bytes: Long): String {
     return String.format(Locale.US, "%.1f MB", kb / 1024.0)
 }
 
+fun parseNightlyOtaJson(
+    json: String,
+    baseUrl: String,
+): ReleaseUpdate? {
+    val cleanBase = baseUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || !isSafeOtaUrl(cleanBase, cleanBase)) return null
+
+    val envelope = JsonParser.parse(json) as? JsonValue.Obj ?: return null
+    val data = envelope.obj("data") ?: return null
+    val buildId = data.string("id")?.trim().orEmpty()
+    val rawVersion = data.string("version")?.trim()?.removePrefix("v")?.removePrefix("V").orEmpty()
+    if (buildId.isEmpty() || rawVersion.isEmpty() || SemVer.parse(rawVersion) == null) return null
+
+    val versionCode = data.long("versionCode")?.toInt() ?: return null
+    val publishedAt = data.string("publishedAt")?.trim().orEmpty()
+    val commit = data.obj("commit")
+    val commitSha = commit?.string("sha")?.trim().orEmpty()
+    val commitMessage = commit?.string("message")?.trim().orEmpty()
+    val commitUrl =
+        commit?.string("url")?.trim()?.takeIf { isSafeOtaUrl(it, cleanBase) }
+            ?: DEFAULT_RELEASES_URL
+
+    val parsedAssets =
+        data.array("assets")?.items.orEmpty().mapNotNull { item ->
+            val obj = item as? JsonValue.Obj ?: return@mapNotNull null
+            val id = obj.string("id")?.trim().orEmpty()
+            val fileName = obj.string("fileName")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val rawUrl = obj.string("url")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val resolvedUrl = if (rawUrl.startsWith("/")) "$cleanBase$rawUrl" else rawUrl
+            if (!isSafeOtaUrl(resolvedUrl, cleanBase)) return@mapNotNull null
+            val size = obj.long("size") ?: 0L
+            val sha256 =
+                obj.string("sha256")?.trim()?.lowercase(Locale.US)?.takeIf { it.length == 64 }
+            id to ReleaseAsset(name = fileName, downloadUrl = resolvedUrl, sizeBytes = size, sha256 = sha256)
+        }.toMap()
+
+    val moduleZip = parsedAssets["module"] ?: return null
+    val managerApk = parsedAssets["apk"]
+    val changelog =
+        buildString {
+            if (commitSha.isNotEmpty()) append("Commit: ").append(commitSha.take(7))
+            if (commitMessage.isNotEmpty()) {
+                if (isNotEmpty()) append('\n')
+                append(commitMessage)
+            }
+        }
+
+    return ReleaseUpdate(
+        tagName = "nightly-$buildId",
+        version = rawVersion,
+        versionCode = versionCode,
+        title = "Auriya Nightly $rawVersion ($versionCode)",
+        changelog = changelog,
+        htmlUrl = commitUrl,
+        publishedAt = publishedAt,
+        moduleZip = moduleZip,
+        sha256Asset = moduleZip.sha256?.let { ReleaseAsset(name = "${moduleZip.name}.sha256", downloadUrl = moduleZip.downloadUrl, sizeBytes = 64L, sha256 = it) },
+        managerApk = managerApk,
+    )
+}
+
+fun isSafeOtaUrl(
+    url: String,
+    otaBaseUrl: String? = null,
+): Boolean {
+    if (isSafeGithubUrl(url)) return true
+    val cleanBase = otaBaseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return false
+    val uri = runCatching { URI(url) }.getOrNull() ?: return false
+    val baseUri = runCatching { URI(cleanBase) }.getOrNull() ?: return false
+    return uri.scheme.equals("https", ignoreCase = true) &&
+        baseUri.scheme.equals("https", ignoreCase = true) &&
+        !uri.host.isNullOrBlank() &&
+        uri.host.equals(baseUri.host, ignoreCase = true) &&
+        (uri.port == baseUri.port)
+}
+
 fun isSafeGithubUrl(url: String): Boolean {
     val uri = runCatching { URI(url) }.getOrNull() ?: return false
     if (!uri.scheme.equals("https", ignoreCase = true)) return false
@@ -258,6 +336,8 @@ private sealed interface JsonValue {
         fun string(key: String): String? = (fields[key] as? Str)?.value
 
         fun long(key: String): Long? = (fields[key] as? Num)?.value?.toLong()
+
+        fun obj(key: String): Obj? = fields[key] as? Obj
 
         fun array(key: String): Arr? = fields[key] as? Arr
     }
