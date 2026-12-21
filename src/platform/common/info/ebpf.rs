@@ -7,6 +7,7 @@ pub struct EbpfDiagnostics {
     pub bpf_syscall: String,
     pub jit_compiler: String,
     pub kala_probe: String,
+    pub voir_probe: String,
     pub active_engine: String,
 }
 
@@ -43,7 +44,10 @@ pub fn collect_ebpf(daemon_fps_source: Option<&str>) -> EbpfDiagnostics {
         }
     };
 
-    // 5. Active Frame Engine
+    // 5. Voir scheduler probe readiness
+    let voir_probe = check_voir_support();
+
+    // 6. Active Frame Engine
     let active_engine = match daemon_fps_source {
         Some("ebpf") => "eBPF Broadcast (Low-overhead hook)".to_string(),
         Some("sysfs") => "sysfs DRM Fallback".to_string(),
@@ -55,7 +59,29 @@ pub fn collect_ebpf(daemon_fps_source: Option<&str>) -> EbpfDiagnostics {
         bpf_syscall,
         jit_compiler,
         kala_probe,
+        voir_probe,
         active_engine,
+    }
+}
+
+fn check_voir_support() -> String {
+    let Ok(pid) = i32::try_from(std::process::id()) else {
+        return "Unavailable (invalid current PID)".to_string();
+    };
+    let Ok(target) = voir::Target::process(pid) else {
+        return "Unavailable (invalid target PID)".to_string();
+    };
+    let config = voir::SessionConfig::new(target);
+    let report = voir::check_support(&config);
+    match report.collector(voir::Collector::Scheduler) {
+        voir::support::SupportStatus::Available(scope) => {
+            format!("Supported & Ready ({scope:?})")
+        }
+        voir::support::SupportStatus::Unavailable(error) => {
+            format!("Unavailable ({:?}: {error})", error.stage())
+        }
+        voir::support::SupportStatus::NotChecked => "Not checked".to_string(),
+        _ => "Unknown".to_string(),
     }
 }
 

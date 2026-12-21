@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.auriya.app.data.update.UpdateChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,12 +46,23 @@ class AppPrefs private constructor(
     private val _lastUpdateCheckMs = MutableStateFlow(0L)
     val lastUpdateCheckMs: StateFlow<Long> = _lastUpdateCheckMs.asStateFlow()
 
+    private val _updateChannel = MutableStateFlow(UpdateChannel.STABLE)
+    val updateChannel: StateFlow<UpdateChannel> = _updateChannel.asStateFlow()
+
+    private val _updateChannelSetupPending = MutableStateFlow(false)
+    val updateChannelSetupPending: StateFlow<Boolean> = _updateChannelSetupPending.asStateFlow()
+
     init {
         scope.launch {
             dataStore.data.collectLatest { prefs ->
                 _roundFps.value = prefs[KEY_ROUND_FPS] ?: true
                 _gamesBannerDismissed.value = prefs[KEY_GAMES_BANNER_DISMISSED] ?: false
                 _lastUpdateCheckMs.value = prefs[KEY_LAST_UPDATE_CHECK_MS] ?: 0L
+                _updateChannel.value =
+                    prefs[KEY_UPDATE_CHANNEL]
+                        ?.let { runCatching { UpdateChannel.valueOf(it) }.getOrNull() }
+                        ?: UpdateChannel.STABLE
+                _updateChannelSetupPending.value = prefs[KEY_UPDATE_CHANNEL_SETUP_PENDING] ?: false
             }
         }
     }
@@ -114,6 +126,32 @@ class AppPrefs private constructor(
     ): Boolean {
         val lastCheck = dataStore.data.first()[KEY_LAST_UPDATE_CHECK_MS] ?: 0L
         return (nowMs - lastCheck) >= cooldownMs
+    }
+
+    suspend fun readUpdateChannel(): UpdateChannel =
+        dataStore.data.first()[KEY_UPDATE_CHANNEL]
+            ?.let { runCatching { UpdateChannel.valueOf(it) }.getOrNull() }
+            ?: UpdateChannel.STABLE
+
+    fun setUpdateChannel(channel: UpdateChannel) {
+        _updateChannel.value = channel
+        _updateChannelSetupPending.value = false
+        _lastUpdateCheckMs.value = 0L
+        scope.launch {
+            dataStore.edit { prefs ->
+                prefs[KEY_UPDATE_CHANNEL] = channel.name
+                prefs[KEY_UPDATE_CHANNEL_SETUP_PENDING] = false
+                prefs[KEY_LAST_UPDATE_CHECK_MS] = 0L
+                prefs.remove(KEY_CACHED_RELEASE_JSON)
+            }
+        }
+    }
+
+    fun beginUpdateChannelSetup() {
+        _updateChannelSetupPending.value = true
+        scope.launch {
+            dataStore.edit { prefs -> prefs[KEY_UPDATE_CHANNEL_SETUP_PENDING] = true }
+        }
     }
 
     suspend fun saveCachedReleaseJson(json: String) {
@@ -186,6 +224,8 @@ class AppPrefs private constructor(
         private val KEY_LAST_SUPPORT_PROMPT_MS = longPreferencesKey("last_support_prompt_ms")
         private val KEY_SUPPORT_DISMISSED_FOREVER = booleanPreferencesKey("support_dismissed_forever")
         private val KEY_NOTIF_PERMISSION_ASKED = booleanPreferencesKey("notif_permission_asked")
+        private val KEY_UPDATE_CHANNEL = stringPreferencesKey("update_channel")
+        private val KEY_UPDATE_CHANNEL_SETUP_PENDING = booleanPreferencesKey("update_channel_setup_pending")
 
         @Volatile
         private var instance: AppPrefs? = null

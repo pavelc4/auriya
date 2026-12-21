@@ -35,6 +35,7 @@ pub fn print_info(report: &SystemReport) {
     println!("  BPF Syscall:    {}", report.ebpf.bpf_syscall);
     println!("  JIT Compiler:   {}", report.ebpf.jit_compiler);
     println!("  eBPF Probe:     {}", report.ebpf.kala_probe);
+    println!("  Sched Probe:    {}", report.ebpf.voir_probe);
     println!("  Active Engine:  {}", report.ebpf.active_engine);
     println!();
 

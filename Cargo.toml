@@ -93,6 +93,7 @@ clap = { version = "4.6.10", features = ["derive", "color", "suggestions"] }
 memchr = "2.8.4"
 kala-ebpf = { git = "https://github.com/pavelc4/kala", branch = "main" }
 rsbinder = { version = "0.14.0", features = ["android_14_plus", "macros"] }
+voir = { git = "https://github.com/pavelc4/voir", branch = "main" }
 
 
 [dev-dependencies]
