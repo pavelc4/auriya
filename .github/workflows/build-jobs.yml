@@ -191,12 +191,6 @@ jobs:
     env:
       OTA_API_URL: ${{ vars.OTA_API_URL || secrets.OTA_API_URL }}
       OTA_CI_TOKEN: ${{ secrets.OTA_CI_TOKEN }}
-      OTA_MANIFEST_PRIVATE_KEY: ${{ secrets.OTA_MANIFEST_PRIVATE_KEY }}
-      R2_ENDPOINT: ${{ vars.R2_ENDPOINT || secrets.R2_ENDPOINT }}
-      R2_BUCKET: ${{ vars.R2_BUCKET || secrets.R2_BUCKET }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
     steps:
       - uses: actions/checkout@v7
         with:
@@ -205,8 +199,8 @@ jobs:
         with:
           name: auriya-nightly
           path: build/release/
-      - name: Upload assets to R2 and publish manifest
-        if: ${{ env.OTA_API_URL != '' && env.OTA_CI_TOKEN != '' && env.OTA_MANIFEST_PRIVATE_KEY != '' && env.R2_ENDPOINT != '' && env.R2_BUCKET != '' && env.AWS_ACCESS_KEY_ID != '' && env.AWS_SECRET_ACCESS_KEY != '' }}
+      - name: Upload assets to OTA API and publish manifest
+        if: ${{ env.OTA_API_URL != '' && env.OTA_CI_TOKEN != '' }}
         run: |
           SHA_FULL="$(git rev-parse HEAD)"
           SHA7="${SHA_FULL:0:7}"
@@ -216,21 +210,6 @@ jobs:
           COMMIT_MESSAGE="$(git log -1 --pretty=%s)"
           MODULE_ZIP="build/release/${{ needs.package.outputs.zip_name }}"
           APK_FILE="build/release/auriya-app.apk"
-
-          aws s3api put-object \
-            --endpoint-url "$R2_ENDPOINT" \
-            --bucket "$R2_BUCKET" \
-            --key "nightly/builds/${BUILD_ID}/$(basename "$MODULE_ZIP")" \
-            --body "$MODULE_ZIP" \
-            --content-type "application/zip" \
-            --checksum-algorithm SHA256
-          aws s3api put-object \
-            --endpoint-url "$R2_ENDPOINT" \
-            --bucket "$R2_BUCKET" \
-            --key "nightly/builds/${BUILD_ID}/$(basename "$APK_FILE")" \
-            --body "$APK_FILE" \
-            --content-type "application/vnd.android.package-archive" \
-            --checksum-algorithm SHA256
 
           BUILD_ID="$BUILD_ID" \
           BUILD_VERSION="$VERSION" \
