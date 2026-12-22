@@ -185,7 +185,7 @@ jobs:
           run_started_at: ${{ needs.setup.outputs.notify_started_at }}
 
   publish-ota:
-    if: ${{ env.PACKAGE_BUILD_TYPE == 'nightly' && needs.package.result == 'success' }}
+    if: ${{ inputs.variant == 'Nightly' && needs.package.result == 'success' }}
     needs: [package]
     runs-on: ubuntu-24.04
     env:
