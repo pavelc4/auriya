@@ -41,10 +41,38 @@ fn get_set_power_save_mode_code() -> u32 {
     }
 }
 
-/// Query whether Android OS Battery Saver is currently active via Native Binder.
+/// Query whether Android OS Battery Saver is currently active.
+///
+/// On MIUI/HyperOS (and other ROMs) the `power` Binder service may
+/// report a stale `true` for isPowerSaveMode() even when Battery Saver
+/// is off (PowerKeeper overrides the service).  We read
+/// `settings get global low_power` instead, which reflects the state
+/// the user/system actually set, falling back to the native Binder call
+/// when the setting returns an unexpected value.
 pub fn is_power_save_mode() -> Result<bool> {
     #[cfg(target_os = "android")]
     {
+        // Read the global low_power setting first.  This is not affected
+        // by PowerKeeper overriding the `power` Binder service on
+        // MIUI/HyperOS.
+        let out = std::process::Command::new("settings")
+            .args(["get", "global", "low_power"])
+            .output();
+        if let Ok(o) = out {
+            let val = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            match val.as_str() {
+                "1" | "true" => return Ok(true),
+                "0" | "false" => return Ok(false),
+                _ => {
+                    tracing::debug!(
+                        target: "auriya::binder",
+                        "low_power returned '{}', falling back to Binder",
+                        val
+                    );
+                }
+            }
+        }
+
         if !crate::platform::binder::ensure_initialized() {
             return Ok(false);
         }
