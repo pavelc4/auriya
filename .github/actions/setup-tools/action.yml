@@ -27,6 +27,10 @@ runs:
       run: rustup default nightly-x86_64-unknown-linux-gnu
       shell: bash
 
+    - name: Install Voir eBPF toolchain
+      run: rustup toolchain install nightly-2026-11-16 --profile minimal --component rust-src
+      shell: bash
+
     - name: Install LLVM 23 for bpf-linker
       run: |
         wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 23
